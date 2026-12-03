@@ -58,5 +58,5 @@ Before offering a connected finished unit for sale, obtain assessment for applic
 ## Build order
 
 1. Reproduce the software demo on a screen with fake people and calendars. Record one briefing, one guest transition and one offline fallback. Separate the mock demo from any real provider evidence.
-2. Bench-test an existing display behind representative glass before choosing the final panel or ordering a frame. Measure readability, mic pickup and temperature before making the enclosure permanent.
+2. Bench-test an existing display behind representative glass before choosing the final panel or ordering a frame. Measure readability, mic pickup and temperature before making the enclosure permanent. Use the [optical bench kit](../hardware/optical-bench.md) for the first screen and sample comparison.
 3. Build and assess one complete dry-room unit. Then test delivery, returns and a small home trial. Move to paid production only when the evidence, quoted costs and supported service model agree.
