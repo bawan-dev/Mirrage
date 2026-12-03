@@ -56,6 +56,14 @@ The [slim-mount plan](hardware/slim-mount-plan.md) supersedes the earlier
 deep-enclosure parts list. Reuse a display and compare mirror coupons before
 purchasing a monitor or any custom glass.
 
+The current ambient prototype keeps the mirror black until it is invoked and shows
+only the requested view. The edge glow is an on-screen microphone indicator, not
+a verified hardware LED. The [local integration guide](docs/local-integration-test.md)
+describes the Windows launcher and test credentials. The
+[offline wake experiment](docs/offline-wake-experiment.md) is separate from
+the app; see the [ambient release gates](docs/ambient-release-checks.md) before
+making customer-facing claims.
+
 To preview the fictional mirror locally, from the repository root in PowerShell:
 
     cd frontend

@@ -152,7 +152,7 @@ def read_ai_providers() -> AIProvidersResponse:
 
 @router.get("/api/presence/status")
 def read_presence_status() -> PresenceSnapshot:
-    return assistant_state_manager.snapshot()
+    return assistant_state_manager.public_snapshot(assistant_state_manager.snapshot())
 
 
 @router.get("/api/presence/events")
@@ -206,7 +206,7 @@ def detect_wake_word(request: WakeWordDetectionRequest) -> PresenceSnapshot:
     result = wake_word_service.handle_detection(request)
     if not result.accepted:
         raise HTTPException(status_code=result.status_code, detail=result.message)
-    return assistant_state_manager.snapshot()
+    return assistant_state_manager.public_snapshot(assistant_state_manager.snapshot())
 
 
 @router.get("/api/wake-word/status")

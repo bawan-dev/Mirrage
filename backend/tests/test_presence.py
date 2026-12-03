@@ -85,5 +85,25 @@ def test_assistant_message_updates_presence_to_speaking(client: TestClient) -> N
     assert presence.status_code == 200
     body = presence.json()
     assert body["state"] == "speaking"
-    assert body["transcript"] == "hello"
-    assert body["assistant_reply"]
+    assert body["transcript"] is None
+    assert body["interim_transcript"] is None
+    assert body["assistant_reply"] is None
+    assert response.json()["reply"]
+
+
+def test_public_presence_event_contains_only_lifecycle_information() -> None:
+    from backend.app.services.presence import AssistantStateManager
+
+    manager = AssistantStateManager()
+    state = manager.transition(
+        "listening",
+        event="speech_recognition_started",
+        source="frontend_voice",
+        message="private message",
+        transcript="private words",
+        interim_transcript="private interim",
+        assistant_reply="private reply",
+    )
+    event = manager._format_sse(state)
+    assert '"state":"listening"' in event
+    assert "private" not in event

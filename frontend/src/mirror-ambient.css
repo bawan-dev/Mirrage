@@ -1,0 +1,185 @@
+/* The untouched surface must emit no light. All chrome is an explicit reveal. */
+.mirror-mode {
+  isolation: isolate;
+  background: #000;
+}
+
+.mirror-ambient {
+  display: grid;
+  min-height: calc(100svh - 3rem);
+  align-items: start;
+}
+
+.mirror-ambient-activator {
+  position: absolute;
+  inset: 0;
+  min-height: 100svh;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: transparent;
+}
+
+.mirror-ambient-activator span {
+  position: absolute;
+  inset-inline: 0;
+  bottom: max(1.5rem, env(safe-area-inset-bottom));
+  width: fit-content;
+  margin-inline: auto;
+  border-radius: 0.5rem;
+  padding: 0.65rem 1rem;
+}
+
+.mirror-mode .mirror-ambient-activator:focus-visible {
+  outline: none;
+}
+
+.mirror-ambient-activator:focus-visible span {
+  color: var(--mirror-white);
+  outline: 2px solid var(--mirror-accent);
+  outline-offset: 3px;
+}
+
+.mirror-ambient-controls {
+  display: grid;
+  width: min(100%, 34rem);
+  max-height: calc(100svh - 3rem);
+  gap: 1rem;
+  overflow: auto;
+  justify-self: end;
+  padding: clamp(1rem, 3vw, 1.75rem);
+  border: 1px solid var(--mirror-rule);
+  border-radius: 0.8rem;
+  background: #0b0b0b;
+  color: var(--mirror-white);
+  animation: ambient-request-arrival 220ms ease-out both;
+}
+
+.mirror-ambient-controls header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.mirror-ambient-controls h1 {
+  font-size: clamp(1.15rem, 4vw, 1.6rem);
+  font-weight: 560;
+  outline: none;
+}
+
+.mirror-ambient-controls button,
+.mirror-ambient-controls summary {
+  width: fit-content;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--mirror-rule);
+  border-radius: 0.45rem;
+  cursor: pointer;
+}
+
+.mirror-ambient-controls button:hover,
+.mirror-ambient-controls summary:hover {
+  background: #1b1b1b;
+}
+
+.mirror-ambient-controls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mirror-ambient-controls nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.mirror-ambient-controls dl > div {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding-block: 0.4rem;
+  border-bottom: 1px solid var(--mirror-rule);
+}
+
+.mirror-ambient-controls dd {
+  margin: 0;
+  color: var(--mirror-silver);
+  text-align: right;
+}
+
+.mirror-listening-edge {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 1px 1px rgb(201 229 233 / 85%),
+    inset 0 0 1.5rem rgb(128 203 212 / 28%);
+  animation: ambient-edge-arrival 240ms ease-out both;
+}
+
+@keyframes ambient-edge-arrival {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ambient-request-arrival {
+  from {
+    opacity: 0;
+    transform: translateY(0.4rem);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mirror-ambient-controls,
+  .mirror-listening-edge {
+    animation: none;
+  }
+}
+
+.mirror-ambient-feedback {
+  position: fixed;
+  z-index: 21;
+  inset-inline: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  width: fit-content;
+  max-width: min(30rem, calc(100% - 2rem));
+  margin-inline: auto;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--mirror-rule);
+  border-radius: 0.5rem;
+  background: #0b0b0b;
+  color: var(--mirror-white);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.mirror-silent-switch {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.mirror-ambient-controls details[open] > summary {
+  margin-bottom: 0.6rem;
+}
+
+.mirror-mode[data-mirror-view='home'] > section[inert] {
+  visibility: hidden;
+}
+
+.mirror-ambient-controls h1[tabindex='-1']:focus-visible {
+  outline: none;
+}

@@ -12,6 +12,9 @@ import PhoneApproval from './components/PhoneApproval';
 import PremiumPrivacy from './components/PremiumPrivacy';
 import FaceRecognitionLab from './components/FaceRecognitionLab';
 import LightBrightnessControl from './components/LightBrightnessControl';
+import AmbientGreetingPreview from './components/AmbientGreetingPreview';
+import { interpretAmbientCommand } from './ambientVoiceCommands';
+import './mirror-ambient.css';
 
 import {
   activateSmartHomeScene,
@@ -208,11 +211,6 @@ type AssistantOrbState =
 
 type MirrorInactivityLevel = 'active' | 'dimmed' | 'sleep';
 
-interface BurnInOffset {
-  x: number;
-  y: number;
-}
-
 interface MirrorStartupCheck {
   label: string;
   status: string;
@@ -250,6 +248,8 @@ interface BrowserSpeechRecognition extends EventTarget {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
+  onaudiostart: (() => void) | null;
+  onaudioend: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
   onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
@@ -268,15 +268,6 @@ const labelClass =
   'text-[0.72rem] font-bold uppercase tracking-[0.18em] text-cyan';
 const focusPanelClass =
   'focus-panel animate-focus-in px-2 py-2 md:px-6 md:py-4';
-
-const burnInOffsets: BurnInOffset[] = [
-  { x: 0, y: 0 },
-  { x: 4, y: -3 },
-  { x: -4, y: 3 },
-  { x: 3, y: 4 },
-  { x: -3, y: -4 },
-  { x: 2, y: -2 },
-];
 
 function getInitialFocusView(): FocusView {
   const requestedView = new URLSearchParams(window.location.search).get('view');
@@ -496,6 +487,7 @@ export default function App() {
     getInitialFocusView(),
   );
   const briefingOpener = useRef<HTMLElement | null>(null);
+  const mirrorFocusSection = useRef<HTMLElement>(null);
   const mirrorLockedRef = useRef(false);
   const [mirrorLocked, setMirrorLocked] = useState(false);
   const [mirrorCode, setMirrorCode] = useState<{
@@ -507,6 +499,9 @@ export default function App() {
   const [mirrorPairingMessage, setMirrorPairingMessage] = useState('');
   const [mirrorDeviceSetup, setMirrorDeviceSetup] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const voiceCapturePendingRef = useRef(false);
+  const voiceCaptureGenerationRef = useRef(0);
+  const assistantSessionGenerationRef = useRef(0);
   const wakeRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const handledWakeSequenceRef = useRef<number | null>(null);
   const inactivityDimTimerRef = useRef<number | null>(null);
@@ -516,9 +511,9 @@ export default function App() {
   const isMirrorMode = mirrorModeConfig.enabled;
   const [mirrorInactivityLevel, setMirrorInactivityLevel] =
     useState<MirrorInactivityLevel>('active');
-  const [mirrorStartupVisible, setMirrorStartupVisible] =
-    useState(isMirrorMode);
-  const [burnInIndex, setBurnInIndex] = useState(0);
+  const [mirrorControlsOpen, setMirrorControlsOpen] = useState(false);
+  const [ambientFeedback, setAmbientFeedback] = useState('');
+  const ambientFeedbackTimeout = useRef<number | null>(null);
   const [healthStatus, setHealthStatus] = useState<HealthStatus | null>(null);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
@@ -621,6 +616,7 @@ export default function App() {
   );
   const [voiceSupported, setVoiceSupported] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceAudioActive, setVoiceAudioActive] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceInterimTranscript, setVoiceInterimTranscript] = useState('');
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -844,6 +840,8 @@ export default function App() {
 
     inactivitySleepTimerRef.current = window.setTimeout(() => {
       setActiveView('home');
+      setMirrorControlsOpen(false);
+      setAmbientFeedback('');
       setMirrorInactivityLevel('sleep');
       void reportPresenceTransition({
         state: 'sleeping',
@@ -881,33 +879,6 @@ export default function App() {
       setActiveView('home');
     }
   }, [activeView, isMirrorMode, privateFocusAllowed]);
-
-  useEffect(() => {
-    if (!isMirrorMode) {
-      setMirrorStartupVisible(false);
-      return;
-    }
-
-    setMirrorStartupVisible(true);
-
-    const timer = window.setTimeout(() => {
-      setMirrorStartupVisible(false);
-    }, mirrorModeConfig.startupMs);
-
-    return () => window.clearTimeout(timer);
-  }, [isMirrorMode]);
-
-  useEffect(() => {
-    if (!isMirrorMode) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      setBurnInIndex((current) => (current + 1) % burnInOffsets.length);
-    }, mirrorModeConfig.burnInShiftMs);
-
-    return () => window.clearInterval(timer);
-  }, [isMirrorMode]);
 
   useEffect(() => {
     if (!isMirrorMode) {
@@ -1618,7 +1589,6 @@ export default function App() {
   const systemLabel = backendState.error
     ? 'System offline'
     : formatStatus(systemStatus?.status);
-  const burnInOffset = burnInOffsets[burnInIndex] ?? burnInOffsets[0];
   const mirrorStartupChecks = useMemo<MirrorStartupCheck[]>(
     () => [
       {
@@ -1893,12 +1863,64 @@ export default function App() {
       return;
     }
 
-    const command = routeAssistantCommand(message);
-    if (command) {
-      await handleAssistantCommand(message, source, command);
-      return;
+    if (isMirrorMode) {
+      const command = interpretAmbientCommand(message);
+      if (command.kind === 'open') {
+        setDraft('');
+        if (
+          !privateFocusAllowed &&
+          !['weather', 'context'].includes(command.target)
+        ) {
+          showAmbientFeedback('Unlock with your phone to open that view.');
+          return;
+        }
+        setAmbientFeedback('');
+        openFocus(command.target);
+        settlePresenceAfterSpeech();
+        return;
+      }
+      if (command.kind === 'silent') {
+        setDraft('');
+        handleTtsMutedChange(command.enabled);
+        showAmbientFeedback(
+          command.enabled ? 'Silent mode on' : 'Silent mode off',
+        );
+        settlePresenceAfterSpeech();
+        return;
+      }
+      if (command.kind === 'dismiss') {
+        setDraft('');
+        stopSpeech();
+        closeFocus();
+        return;
+      }
+      if (command.kind === 'unavailable') {
+        setDraft('');
+        showAmbientFeedback(
+          command.feature === 'news'
+            ? 'Local headlines are not connected on this mirror.'
+            : 'Email is not connected on this mirror.',
+        );
+        settlePresenceAfterSpeech();
+        return;
+      }
+      if (command.kind === 'empty') {
+        setDraft('');
+        settlePresenceAfterSpeech();
+        return;
+      }
+      if (!privateFocusAllowed || mirrorLockedRef.current) return;
+      message = command.text;
+      openFocus('assistant');
+    } else {
+      const command = routeAssistantCommand(message);
+      if (command) {
+        await handleAssistantCommand(message, source, command);
+        return;
+      }
     }
 
+    const sessionGeneration = assistantSessionGenerationRef.current;
     setAssistantBusy(true);
     setAssistantError(null);
     setAssistantMessages((messages) => [
@@ -1931,6 +1953,7 @@ export default function App() {
 
     try {
       const result: AssistantReply = await sendAssistantMessage(message);
+      if (sessionGeneration !== assistantSessionGenerationRef.current) return;
       setAssistantProvider(result.provider);
       setAssistantMessages((messages) => [
         ...messages,
@@ -1943,6 +1966,7 @@ export default function App() {
       speakText(result.reply);
       setDraft('');
     } catch {
+      if (sessionGeneration !== assistantSessionGenerationRef.current) return;
       setAssistantError(
         'Assistant unavailable. Check the backend or provider.',
       );
@@ -1955,7 +1979,8 @@ export default function App() {
         },
       ]);
     } finally {
-      setAssistantBusy(false);
+      if (sessionGeneration === assistantSessionGenerationRef.current)
+        setAssistantBusy(false);
     }
   }
 
@@ -2079,7 +2104,8 @@ export default function App() {
       !privateFocusAllowed ||
       mirrorLockedRef.current ||
       assistantBusy ||
-      voiceListening
+      voiceListening ||
+      voiceCapturePendingRef.current
     ) {
       return;
     }
@@ -2090,13 +2116,20 @@ export default function App() {
       return;
     }
 
+    voiceCapturePendingRef.current = true;
+    const captureGeneration = ++voiceCaptureGenerationRef.current;
+    setAmbientFeedback('');
     setVoiceError(null);
     setVoiceTranscript('');
     setVoiceInterimTranscript('');
 
     try {
       await requestMicrophoneAccess();
-      if (mirrorLockedRef.current) return;
+      if (
+        mirrorLockedRef.current ||
+        captureGeneration !== voiceCaptureGenerationRef.current
+      )
+        return;
 
       let capturedTranscript = '';
       const recognition = new SpeechRecognition();
@@ -2104,8 +2137,23 @@ export default function App() {
       recognition.interimResults = true;
       recognition.lang = 'en-GB';
 
+      recognition.onaudiostart = () => {
+        if (recognitionRef.current !== recognition || mirrorLockedRef.current)
+          return;
+        setVoiceAudioActive(true);
+        void reportPresenceTransition({
+          state: 'listening',
+          event: 'speech_recognition_started',
+          message: 'Listening for the user request.',
+        });
+      };
+      recognition.onaudioend = () => {
+        if (recognitionRef.current === recognition) setVoiceAudioActive(false);
+      };
+
       recognition.onresult = (event) => {
-        if (mirrorLockedRef.current) return;
+        if (recognitionRef.current !== recognition || mirrorLockedRef.current)
+          return;
         const finalParts: string[] = [];
         const interimParts: string[] = [];
 
@@ -2130,8 +2178,14 @@ export default function App() {
       };
 
       recognition.onerror = (event) => {
-        setVoiceError(getVoiceErrorMessage(event.error));
+        if (recognitionRef.current !== recognition || mirrorLockedRef.current)
+          return;
+        capturedTranscript = '';
+        const message = getVoiceErrorMessage(event.error);
+        setVoiceError(message);
+        if (isMirrorMode) showAmbientFeedback(message);
         setVoiceListening(false);
+        setVoiceAudioActive(false);
         void reportPresenceTransition({
           state: 'returning_to_idle',
           event: 'speech_recognition_error',
@@ -2140,7 +2194,9 @@ export default function App() {
       };
 
       recognition.onend = () => {
+        if (recognitionRef.current !== recognition) return;
         setVoiceListening(false);
+        setVoiceAudioActive(false);
         recognitionRef.current = null;
         setVoiceInterimTranscript('');
 
@@ -2166,31 +2222,43 @@ export default function App() {
 
       recognitionRef.current = recognition;
       setVoiceListening(true);
-      void reportPresenceTransition({
-        state: 'listening',
-        event: 'speech_recognition_started',
-        message: 'Listening for the user request.',
-      });
       recognition.start();
     } catch (error) {
+      if (captureGeneration !== voiceCaptureGenerationRef.current) return;
       setVoiceListening(false);
+      setVoiceAudioActive(false);
       recognitionRef.current = null;
       const message =
         error instanceof Error
           ? error.message
           : 'Microphone access could not be started.';
       setVoiceError(message);
+      if (isMirrorMode) showAmbientFeedback(message);
       void reportPresenceTransition({
         state: 'returning_to_idle',
         event: 'microphone_start_failed',
         message,
       });
+    } finally {
+      if (captureGeneration === voiceCaptureGenerationRef.current)
+        voiceCapturePendingRef.current = false;
     }
   }
 
   function stopVoiceCapture() {
     registerMirrorActivity();
     recognitionRef.current?.stop();
+  }
+
+  function cancelVoiceCapture() {
+    voiceCaptureGenerationRef.current += 1;
+    voiceCapturePendingRef.current = false;
+    const recording = recognitionRef.current;
+    recognitionRef.current = null;
+    recording?.abort();
+    setVoiceListening(false);
+    setVoiceAudioActive(false);
+    setVoiceInterimTranscript('');
   }
 
   useEffect(() => {
@@ -2206,7 +2274,7 @@ export default function App() {
     }
 
     handledWakeSequenceRef.current = pendingWakeSequence;
-    setActiveView('assistant');
+    if (!isMirrorMode) setActiveView('assistant');
     registerMirrorActivity();
     void startVoiceCapture();
     // startVoiceCapture intentionally stays outside this dependency list so a
@@ -2218,6 +2286,7 @@ export default function App() {
     voiceListening,
     voiceSupported,
     privateFocusAllowed,
+    isMirrorMode,
   ]);
 
   useEffect(() => {
@@ -2225,6 +2294,24 @@ export default function App() {
     briefingOpener.current.focus();
     briefingOpener.current = null;
   }, [activeView]);
+
+  useEffect(() => {
+    if (!isMirrorMode || activeView === 'home' || activeView === 'context')
+      return;
+    mirrorFocusSection.current
+      ?.querySelector<HTMLElement>('.ambient-close')
+      ?.focus({ preventScroll: true });
+  }, [activeView, isMirrorMode]);
+
+  function showAmbientFeedback(message: string) {
+    if (ambientFeedbackTimeout.current !== null)
+      window.clearTimeout(ambientFeedbackTimeout.current);
+    setAmbientFeedback(message);
+    ambientFeedbackTimeout.current = window.setTimeout(
+      () => setAmbientFeedback(''),
+      4000,
+    );
+  }
 
   function openFocus(view: Exclude<FocusView, 'home'>) {
     if (!privateFocusAllowed && !['weather', 'context'].includes(view)) return;
@@ -2235,12 +2322,15 @@ export default function App() {
           : null;
     }
     registerMirrorActivity();
+    setMirrorControlsOpen(false);
     setActiveView(view);
     if (view === 'context' && !isDemoMode) void refreshContext();
   }
 
   function closeFocus() {
     registerMirrorActivity();
+    setMirrorControlsOpen(false);
+    setAmbientFeedback('');
     setActiveView('home');
   }
 
@@ -2621,7 +2711,7 @@ export default function App() {
     } catch (error) {
       if (error instanceof Error && error.message === 'Request failed: 409') {
         setMirrorPairingMessage(
-          'Waiting for approval in Household Identity on your phone.',
+          'Still waiting. Enter the mirror code on the approval page and select Approve mirror.',
         );
       } else {
         setMirrorCode(null);
@@ -2640,14 +2730,24 @@ export default function App() {
     setMirrorPairingMessage('');
     mirrorLockedRef.current = true;
     setMirrorLocked(true);
+    assistantSessionGenerationRef.current += 1;
+    voiceCaptureGenerationRef.current += 1;
+    voiceCapturePendingRef.current = false;
+    setMirrorControlsOpen(false);
+    setAmbientFeedback('');
     setActiveView('home');
     speechRequestRef.current += 1;
     window.speechSynthesis?.cancel();
-    recognitionRef.current?.abort();
+    const recording = recognitionRef.current;
+    recognitionRef.current = null;
+    recording?.abort();
     wakeRecognitionRef.current?.abort();
     setVoiceListening(false);
+    setVoiceAudioActive(false);
     setTtsSpeaking(false);
     setPendingWakeSequence(null);
+    setAssistantBusy(false);
+    setAssistantError(null);
     setDraft('');
     setVoiceTranscript('');
     setVoiceInterimTranscript('');
@@ -2858,6 +2958,17 @@ export default function App() {
 
   return (
     <main
+      data-mirror-view={isMirrorMode ? activeView : undefined}
+      onKeyDown={(event) => {
+        if (!isMirrorMode || event.key !== 'Escape' || event.defaultPrevented)
+          return;
+        if (voiceListening || voiceCapturePendingRef.current)
+          cancelVoiceCapture();
+        if (activeView !== 'home') {
+          event.preventDefault();
+          closeFocus();
+        }
+      }}
       className={`relative mx-auto flex min-h-screen flex-col overflow-hidden ${
         isMirrorMode
           ? 'mirror-mode w-full max-w-none justify-stretch px-6 py-6 md:px-10 md:py-8'
@@ -2877,15 +2988,18 @@ export default function App() {
       >
         {isMirrorMode ? (
           <MirrorHomeState
-            assistantOrbState={assistantOrbState}
-            burnInOffset={burnInOffset}
-            currentDate={currentDate}
-            currentTime={currentTime}
-            inactivityLevel={mirrorInactivityLevel}
-            identityName={
-              personalMirror ? (identityPrincipal?.display_name ?? null) : null
+            showControls={
+              mirrorControlsOpen && mirrorInactivityLevel !== 'sleep'
             }
+            onShowControlsChange={setMirrorControlsOpen}
+            onSilentChange={handleTtsMutedChange}
+            silent={ttsMuted}
             onOpen={openFocus}
+            onStartVoice={() => void startVoiceCapture()}
+            onStopVoice={stopVoiceCapture}
+            voiceBusy={voiceListening}
+            voiceSupported={voiceSupported}
+            systemChecks={mirrorStartupChecks}
             privacy={
               <div className="flex max-w-full flex-col items-start gap-2">
                 <PremiumPrivacy
@@ -2983,19 +3097,6 @@ export default function App() {
               </div>
             }
             privateFocusAllowed={privateFocusAllowed}
-            proactiveNudge={privateFocusAllowed ? proactiveNudge : ''}
-            proactiveSummary={privateFocusAllowed ? proactiveSummary : null}
-            voiceLabel={
-              !privateFocusAllowed
-                ? 'Personal session required'
-                : !isDemoMode &&
-                    presenceSettings?.wake_word_enabled &&
-                    wakeEngineStatus?.running
-                  ? voiceLabel
-                  : 'Open assistant'
-            }
-            weather={weather}
-            weatherSummary={weatherSummary}
           />
         ) : (
           <HomeState
@@ -3018,12 +3119,15 @@ export default function App() {
       </section>
 
       <section
+        ref={mirrorFocusSection}
+        data-mirror-request
         className={`absolute inset-x-4 top-8 transition-all duration-500 md:inset-x-8 md:top-10 ${
           activeView === 'home'
             ? 'pointer-events-none translate-y-8 opacity-0 blur-sm'
             : 'translate-y-0 opacity-100'
         }`}
         aria-hidden={activeView === 'home'}
+        inert={activeView === 'home'}
       >
         {activeView === 'weather' && (
           <WeatherFocus
@@ -3187,13 +3291,15 @@ export default function App() {
           <AgentWorkspace onClose={closeFocus} />
         )}
       </section>
-      {isMirrorMode && (
-        <>
-          <MirrorDimmingOverlay level={mirrorInactivityLevel} />
-          {mirrorStartupVisible && (
-            <MirrorStartup checks={mirrorStartupChecks} />
-          )}
-        </>
+      {isMirrorMode && ambientFeedback && (
+        <p className="mirror-ambient-feedback" role="status">
+          {ambientFeedback}
+        </p>
+      )}
+      {isMirrorMode && voiceAudioActive && privateFocusAllowed && (
+        <div className="mirror-listening-edge" role="status">
+          <span className="sr-only">Listening</span>
+        </div>
       )}
     </main>
   );
@@ -3359,164 +3465,162 @@ function HomeState({
 }
 
 interface MirrorHomeStateProps {
-  assistantOrbState: AssistantOrbState;
-  burnInOffset: BurnInOffset;
-  currentDate: string;
-  currentTime: string;
-  inactivityLevel: MirrorInactivityLevel;
-  identityName: string | null;
+  showControls: boolean;
+  onShowControlsChange: (value: boolean) => void;
+  onSilentChange: (value: boolean) => void;
+  silent: boolean;
   onOpen: (view: Exclude<FocusView, 'home'>) => void;
+  onStartVoice: () => void;
+  onStopVoice: () => void;
   privacy: ReactNode;
   privateFocusAllowed: boolean;
-  proactiveNudge: string;
-  proactiveSummary: ProactiveSummary | null;
-  voiceLabel: string;
-  weather: WeatherInfo | null;
-  weatherSummary: string;
+  systemChecks: MirrorStartupCheck[];
+  voiceBusy: boolean;
+  voiceSupported: boolean;
 }
 
 function MirrorHomeState({
-  assistantOrbState,
-  burnInOffset,
-  currentDate,
-  currentTime,
-  inactivityLevel,
-  identityName,
+  showControls,
+  onShowControlsChange,
+  onSilentChange,
+  silent,
   onOpen,
+  onStartVoice,
+  onStopVoice,
   privacy,
   privateFocusAllowed,
-  proactiveNudge,
-  proactiveSummary,
-  voiceLabel,
-  weather,
-  weatherSummary,
+  systemChecks,
+  voiceBusy,
+  voiceSupported,
 }: MirrorHomeStateProps) {
-  const transform = `translate(${burnInOffset.x}px, ${burnInOffset.y}px)`;
-  const assistantStatus =
-    assistantOrbState === 'idle'
-      ? voiceLabel
-      : `Mirrage ${formatStatus(assistantOrbState)}`;
+  const activator = useRef<HTMLButtonElement>(null);
+  const controlsHeading = useRef<HTMLHeadingElement>(null);
+  const visible = showControls;
+
+  useEffect(() => {
+    if (visible) controlsHeading.current?.focus();
+  }, [visible]);
+
+  function closeControls() {
+    onShowControlsChange(false);
+    window.requestAnimationFrame(() => activator.current?.focus());
+  }
+
+  function open(view: Exclude<FocusView, 'home'>) {
+    onShowControlsChange(false);
+    onOpen(view);
+  }
 
   return (
     <div
-      className={`mirror-home ${inactivityLevel === 'sleep' ? 'mirror-home-sleep' : ''}`}
+      className="mirror-ambient"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && visible) {
+          event.preventDefault();
+          closeControls();
+        }
+      }}
     >
-      <div className="mirror-clock mirror-burn" style={{ transform }}>
-        <p className={labelClass}>
-          {identityName ? `Mirrage / ${identityName}` : 'Mirrage'}
-        </p>
-        <h1>{currentTime}</h1>
-        <p>{currentDate}</p>
+      {!visible ? (
         <button
+          className="mirror-ambient-activator"
           type="button"
-          className="mirror-briefing-trigger"
-          onClick={() => onOpen('context')}
+          ref={activator}
+          onClick={() => onShowControlsChange(true)}
+          aria-label="Open mirror controls"
         >
-          <span>Good Morning</span>
-          <span aria-hidden="true">→</span>
+          <span>Open mirror controls</span>
         </button>
-        {privacy}
-      </div>
-
-      <button
-        type="button"
-        className="mirror-weather mirror-burn"
-        style={{ transform }}
-        onClick={() => onOpen('weather')}
-        aria-label="Open weather focus"
-      >
-        <span className={labelClass}>Weather</span>
-        <strong>{formatTemperature(weather)}</strong>
-        <span>{weatherSummary}</span>
-      </button>
-
-      <div className="mirror-presence-zone mirror-burn">
-        <button
-          type="button"
-          className={`mirror-presence-button mirror-presence-${assistantOrbState}`}
-          onClick={() => onOpen('assistant')}
-          aria-label="Open assistant focus"
-          disabled={!privateFocusAllowed}
+      ) : (
+        <div
+          className="mirror-ambient-controls"
+          aria-labelledby="mirror-controls-title"
         >
-          <span>Mirrage</span>
-          <strong>{assistantStatus}</strong>
-        </button>
-        <div className="presence-wave" aria-hidden="true" />
-      </div>
-
-      <nav className="mirror-focus-rail" aria-label="Mirror focus views">
-        <button
-          type="button"
-          disabled={!privateFocusAllowed}
-          onClick={() => onOpen('assistant')}
-        >
-          Assistant
-        </button>
-        <button type="button" onClick={() => onOpen('weather')}>
-          Weather
-        </button>
-        <button type="button" onClick={() => onOpen('context')}>
-          Briefing
-        </button>
-        <button
-          type="button"
-          disabled={!privateFocusAllowed}
-          onClick={() => onOpen('calendar')}
-        >
-          Calendar
-        </button>
-        <button
-          type="button"
-          disabled={!privateFocusAllowed}
-          onClick={() => onOpen('media')}
-        >
-          Media
-        </button>
-        <button
-          type="button"
-          disabled={!privateFocusAllowed}
-          onClick={() => onOpen('smart-home')}
-        >
-          Home
-        </button>
-      </nav>
-
-      <div className="mirror-context-peek" aria-hidden="true">
-        <span>{proactiveNudge}</span>
-        {proactiveSummary && (
-          <span
-            className={`mirror-priority mirror-priority-${proactiveSummary.priority}`}
-          >
-            {formatStatus(proactiveSummary.priority)}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function MirrorDimmingOverlay({ level }: { level: MirrorInactivityLevel }) {
-  return <div className={`mirror-dim-overlay mirror-dim-${level}`} />;
-}
-
-function MirrorStartup({ checks }: { checks: MirrorStartupCheck[] }) {
-  return (
-    <div className="mirror-startup" role="status" aria-live="polite">
-      <div>
-        <p className={labelClass}>Mirrage</p>
-        <h2>Starting mirror mode</h2>
-        <div className="mirror-startup-checks">
-          {checks.map((check) => (
-            <div className="mirror-startup-check" key={check.label}>
-              <span
-                className={`mirror-startup-dot mirror-startup-dot-${check.tone}`}
+          <header>
+            <h1 id="mirror-controls-title" ref={controlsHeading} tabIndex={-1}>
+              Mirror controls
+            </h1>
+            <button type="button" onClick={closeControls}>
+              Return to mirror
+            </button>
+          </header>
+          {privacy}
+          {voiceSupported && privateFocusAllowed && (
+            <button
+              type="button"
+              onClick={
+                voiceBusy
+                  ? onStopVoice
+                  : () => {
+                      onShowControlsChange(false);
+                      onStartVoice();
+                    }
+              }
+            >
+              {voiceBusy ? 'Stop listening' : 'Push to talk'}
+            </button>
+          )}
+          <nav aria-label="Show a view">
+            <button type="button" onClick={() => open('context')}>
+              Daily briefing
+            </button>
+            <button type="button" onClick={() => open('weather')}>
+              Weather
+            </button>
+            <button
+              type="button"
+              disabled={!privateFocusAllowed}
+              onClick={() => open('calendar')}
+            >
+              Calendar
+            </button>
+            <button
+              type="button"
+              disabled={!privateFocusAllowed}
+              onClick={() => open('media')}
+            >
+              Music
+            </button>
+            <button
+              type="button"
+              disabled={!privateFocusAllowed}
+              onClick={() => open('smart-home')}
+            >
+              Lights and home
+            </button>
+            <button
+              type="button"
+              disabled={!privateFocusAllowed}
+              onClick={() => open('assistant')}
+            >
+              Assistant
+            </button>
+          </nav>
+          <details>
+            <summary>Voice and setup</summary>
+            <label className="mirror-silent-switch">
+              <input
+                type="checkbox"
+                checked={silent}
+                onChange={(event) => onSilentChange(event.target.checked)}
               />
-              <span>{check.label}</span>
-              <strong>{check.status}</strong>
-            </div>
-          ))}
+              Silent mode
+            </label>
+            <AmbientGreetingPreview />
+          </details>
+          <details>
+            <summary>Connection status</summary>
+            <dl>
+              {systemChecks.map((check) => (
+                <div key={check.label}>
+                  <dt>{check.label}</dt>
+                  <dd>{check.status}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
         </div>
-      </div>
+      )}
     </div>
   );
 }

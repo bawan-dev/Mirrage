@@ -33,10 +33,15 @@ export default function PhoneApproval() {
     <section className="ambient-identity-current">
       <p className="text-xs uppercase tracking-widest">Private access</p>
       <h2>Approve your mirror</h2>
-      <p>Only approve a code you are looking at on your own mirror.</p>
-      <form onSubmit={approve}>
+      <p>Copy the short code shown on your own mirror.</p>
+      <form onSubmit={approve} className="mt-4 grid gap-3">
+        <label htmlFor="mirrage-mirror-code" className="text-sm font-semibold text-white">
+          Mirror code (12 characters)
+        </label>
         <input
-          aria-label="12-character mirror code"
+          id="mirrage-mirror-code"
+          className="min-h-11 w-full rounded border border-white/60 bg-white/10 px-3 font-mono text-white placeholder:text-white/60 focus-visible:outline-2 focus-visible:outline-white"
+          placeholder="abcd 1234 ef56"
           autoComplete="off"
           spellCheck={false}
           autoCapitalize="none"
@@ -45,6 +50,7 @@ export default function PhoneApproval() {
           maxLength={14}
         />
         <button
+          className="min-h-11 rounded-full border border-white/50 px-4 disabled:opacity-50"
           type="submit"
           disabled={busy || !/^[a-f0-9]{12}$/.test(normalized)}
         >
