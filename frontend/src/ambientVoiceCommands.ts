@@ -1,6 +1,8 @@
 import type { CommandFocusTarget } from './intentRouting';
 
 export type AmbientCommand =
+  | { kind: 'unlock' | 'lock' }
+  | { kind: 'location'; city: string }
   | { kind: 'open'; target: CommandFocusTarget }
   | { kind: 'silent'; enabled: boolean }
   | { kind: 'dismiss' }
@@ -34,6 +36,7 @@ const phrasesByTarget: Record<CommandFocusTarget, readonly string[]> = {
   ],
   weather: [
     'weather',
+    'whether', // Common homophone returned by the offline recogniser.
     'weather today',
     'today s weather',
     'forecast',
@@ -124,6 +127,33 @@ export function interpretAmbientCommand(input: string): AmbientCommand {
     .replace(/^(?:can|could|would) you /u, '')
     .replace(/ please$/u, '');
   if (!phrase) return { kind: 'empty' };
+  if (
+    [
+      'unlock',
+      'unlock mirror',
+      'unlock the mirror',
+      'unlock with windows hello',
+    ].includes(phrase)
+  )
+    return { kind: 'unlock' };
+  if (
+    [
+      'lock',
+      'lock display',
+      'lock the display',
+      'lock mirror',
+      'lock the mirror',
+    ].includes(phrase)
+  )
+    return { kind: 'lock' };
+  const location = text.match(
+    /^(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:changed?|set|updated?) (?:my |the )?(?:weather )?location(?: to (.+))?[.!?]*$/iu,
+  );
+  if (location)
+    return {
+      kind: 'location',
+      city: (location[1] ?? '').replace(/[.!?]+$/u, '').trim(),
+    };
   if (silentOn.has(phrase)) return { kind: 'silent', enabled: true };
   if (silentOff.has(phrase)) return { kind: 'silent', enabled: false };
   if (dismiss.has(phrase)) return { kind: 'dismiss' };
@@ -132,7 +162,11 @@ export function interpretAmbientCommand(input: string): AmbientCommand {
   if (emailPhrases.has(phrase) || emailPhrases.has(target)) {
     return { kind: 'unavailable', feature: 'email' };
   }
-  if (/^(?:news|local news|headlines|local headlines|read the local news|what s happening locally)$/u.test(target)) {
+  if (
+    /^(?:news|local news|headlines|local headlines|read the local news|what s happening locally)$/u.test(
+      target,
+    )
+  ) {
     return { kind: 'unavailable', feature: 'news' };
   }
   for (const [view, aliases] of Object.entries(phrasesByTarget) as [

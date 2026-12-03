@@ -215,7 +215,8 @@ class AssistantStateManager:
     @staticmethod
     def _format_sse(snapshot: PresenceSnapshot) -> str:
         payload = json.dumps(
-            AssistantStateManager.public_snapshot(snapshot).model_dump(), separators=(",", ":")
+            AssistantStateManager.public_snapshot(snapshot).model_dump(),
+            separators=(",", ":"),
         )
         return f"event: presence\ndata: {payload}\n\n"
 

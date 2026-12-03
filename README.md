@@ -1,213 +1,43 @@
 # Mirrage
 
 [![CI](https://github.com/bawan-dev/Mirrage/actions/workflows/ci.yml/badge.svg)](https://github.com/bawan-dev/Mirrage/actions/workflows/ci.yml)
+[Public fictional demo](https://bawan-dev.github.io/Mirrage/) · [Latest prototype source](https://github.com/bawan-dev/Mirrage/tree/premium-mirror)
 
-Mirrage is a privacy-first ambient AI assistant for the home, starting with a smart mirror interface.
+Mirrage is a local-first ambient assistant for a smart mirror. The goal is an assistant you can speak to naturally, with a quiet reflective display that only shows what you asked for. This README describes the **premium-mirror prototype**. It is not a finished physical product.
 
-The project is being built as a serious full-stack system: a mirror-first
-frontend, a FastAPI backend, provider-based AI routing, live information
-endpoints, Docker deployment, CI, and a documented hardware path for the first
-physical build.
+## Choose the build
 
-## v1 Release Status
-
-Mirrage v1.0.0 remains the stable first portfolio release. The release
-focus is the full-stack foundation, ambient mirror experience, demo readiness,
-deployment path, and honest hardware plan.
-
-v1 does not claim the physical mirror is assembled yet. It also does not claim a
-trained wake-word model, real smart-home devices, Spotify, Calendar, or local AI
-are available unless those providers are configured on the machine running it.
-
-## v2 Development Status
-
-`main` now contains three Mirrage v2 foundations: household identity and safety,
-consent-based relationships and personalization, and a bounded agent framework.
-Profiles are private by default, relationships never grant permissions, shared
-context must be deliberate, and a trusted mirror still requires a temporary
-human interaction session before showing private data. Agent runs are disabled
-by default and can use only registered tools under the same permission,
-approval, and audit controls.
-
-This does not mean Mirrage recognizes who is speaking. Voice, face, UWB, phone
-proximity, vehicle, and wearable identity evidence remain future work.
-
-## Premium prototype branch
-
-The premium prototype adds a true-black mirror surface, a Good Morning
-briefing, explicit guest and demo states, and a display lock for an active
-personal session. Demo weather and details are samples, not live data.
-The lock protects the display; it is not a hardware microphone switch.
-The local hardware-integration prototype adds four independently testable paths:
-
-- [Private phone approval](docs/mirror-phone-approval.md): use a registered mirror
-  and a separately enrolled phone over HTTPS. A short-lived one-time code opens
-  a temporary personal session. Bluetooth is not the unlock mechanism.
-- [Local face lab](docs/local-face-lab.md): open Household Identity in the normal
-  (non-demo, non-kiosk) app. One-frame, consent-based matching uses a temporary
-  in-memory template and cannot unlock or show private information.
-- [Wake bench](docs/openwakeword.md): an offline fixture test verifies the local
-  classifier path. It does not ship a branded or commercially cleared wake
-  model and does not prove offline conversation.
-- [Light dimming](docs/light-brightness.md): a registered personal session can
-  dim compatible Home Assistant lights; demo actions stay synthetic.
-
-The [slim-mount plan](hardware/slim-mount-plan.md) supersedes the earlier
-deep-enclosure parts list. Reuse a display and compare mirror coupons before
-purchasing a monitor or any custom glass.
-
-The current ambient prototype keeps the mirror black until it is invoked and shows
-only the requested view. The edge glow is an on-screen microphone indicator, not
-a verified hardware LED. The [local integration guide](docs/local-integration-test.md)
-describes the Windows launcher and test credentials. The
-[offline wake experiment](docs/offline-wake-experiment.md) is separate from
-the app; see the [ambient release gates](docs/ambient-release-checks.md) before
-making customer-facing claims.
-
-To preview the fictional mirror locally, from the repository root in PowerShell:
-
-    cd frontend
-    npm ci
-    $env:VITE_MIRROR_MODE = 'true'
-    $env:VITE_MIRRAGE_DEMO_MODE = 'true'
-    node node_modules/vite/bin/vite.js --host 127.0.0.1
-
-The [premium product brief](docs/premium-product.md) defines the £1,000 target,
-physical prototype checks, and what still needs buyer and supplier evidence.
-
-
-## Product Direction
-
-The long-term version is not a cluttered dashboard. The goal is an assistant that stays quiet until it is needed:
-
-```text
-Minimal home state
-  -> focused assistant / weather / media view
-  -> return to home state
-```
-
-Planned direction:
-
-- minimal mirror home screen with clock, weather, and subtle system state
-- focus views for assistant, weather, media, calendar, and home controls
-- local-first AI support where possible
-- push-to-talk voice interaction first, with local wake-word runtime support
-  being prepared before backend/local speech engines
-- explicit demo mode for portfolio screenshots and walkthroughs without mixing
-  fake data into production mode
-- physical mirror build planned around tested display, mirror material, audio,
-  microphone, heat, cable routing, and maintenance choices
-
-Development note: I use AI-assisted development heavily on this project, but I
-define the product direction, architecture, roadmap, acceptance criteria, testing
-process, and review the implementation as it evolves.
-
-## Current Build
-
-What works now:
-
-- React + TypeScript + Tailwind mirror interface
-- premium v1 Mirror Mode polish with sparse typography, lightweight motion, and
-  assistant listening/thinking/speaking visual states
-- explicit frontend demo mode behind `VITE_MIRRAGE_DEMO_MODE=true`
-- FastAPI backend with health, system, voice, weather, assistant, memory, Spotify, Calendar, presence, smart home, and AI runtime routes
-- mirror interface connected to backend status data
-- weather endpoint using Open-Meteo with a fallback state
-- AI runtime with provider routing, task-aware model selection, privacy-aware context prompts, fallback behavior, and `stub`, `ollama`, and `openai` provider options
-- browser push-to-talk voice input in the assistant focus view
-- speech transcripts sent through the existing assistant endpoint
-- browser text-to-speech for assistant replies
-- mute and browser voice settings in the assistant focus view
-- backend-owned assistant presence engine with Server-Sent Events
-- local wake engine boundary with OpenWakeWord provider support, safe
-  enable/disable configuration, cooldown handling, and `Hey Mirrage` by default
-- local command routing for opening weather, media, assistant, calendar, and context focus views
-- Spotify OAuth, currently playing, album artwork, and playback controls
-- Google Calendar OAuth, today's schedule, upcoming events, and calendar assistant command
-- local SQLite memory layer for preferences, facts, goals, and routines
-- assistant memory commands for storing, recalling, and updating local memories
-- provider-independent daily context aggregation from weather, calendar, and memory
-- provider-independent proactive summary for calm daily nudges
-- streaming-shaped assistant endpoint using Server-Sent Events for future token streaming
-- Daily Briefing view for daily overview, goals, routines, and suggested focus
-- optional Mirror Mode for kiosk-style wall display use, now styled as an ambient glass surface instead of a dashboard
-- Docker Compose for running frontend and backend together
-- production Docker Compose with restart policies, health checks, persistent data, backups, and logs
-- backend structured JSON logging
-- startup environment validation
-- full health monitoring endpoint for subsystem checks
-- local SQLite backup and restore utilities
-- local SQLite identity store with owner, family, trusted guest, guest, and
-  service roles
-- one-time trusted-device enrollment tokens stored only as secure hashes
-- deterministic default-deny authorization, permission overrides, expiring
-  approvals, and append-only redacted audit events
-- protected memory, context, Calendar, media, full-health, and smart-home routes
-- owner-only Identity view and a personal Profile/Relationships workspace in
-  normal mode; Mirror Mode stays uncluttered
-- private-by-default profiles with field-level visibility and deterministic
-  greeting, communication, quiet-hour, and proactive settings
-- consent-based relationships that do not alter role permissions
-- explicit shared context with relationship-scoped access and revocation
-- short-lived, hash-only human interaction sessions bound to a trusted mirror
-- privacy-filtered local and cloud AI context; shared values remain local
-- opt-in bounded agent runs with persistent structured plans, registered tools,
-  per-step authorization, separate approval gates, pause/resume/cancel, safe
-  events, runtime limits, health checks, and backup support
-- a normal-mode Agent workspace split into focused React components; Mirror
-  Mode does not expose agent administration
-- backend-owned smart home foundation for Home Assistant discovery, safe light/switch control, scene activation, and read-only sensors
-- backend tests, frontend lint/type/build checks, and GitHub Actions CI
-- physical build documentation for the first mirror prototype, including
-  display, mirror material, compute, audio, microphone, frame, thermal, cable,
-  maintenance, cost, assembly, and testing plans
-
-What is still planned:
-
-- trained and hardware-tested local `Hey Mirrage` wake-word model asset
-- backend or local speech-to-text option
-- backend or local text-to-speech option
-- Spotify persistence, device picker, and voice playback commands
-- Calendar token persistence and richer schedule actions
-- memory editing UI and stronger privacy controls
-- true per-user memory partitioning and migration from the existing owner-only
-  memory store
-- real human recognition evidence for automatic mirror sessions
-- AI-enhanced context summaries behind explicit privacy controls
-- true provider token streaming
-- richer local model profiles for small, summary, planning, and future agent tasks
-- richer agent clarification and scheduling workflows after the bounded
-  foundation has been exercised with real users
-- approved-source live research tools; unrestricted browsing remains disabled
-- richer smart home permissions, confirmations, and device categories
-- physical mirror installation and real hardware validation
-
-The default assistant provider is still `stub`. Real model replies require configuring Ollama or an OpenAI-compatible API provider.
-
-## Current Status
-
-| Area | Status |
+| Build | What it does |
 | --- | --- |
-| Mirror UI | v1 ambient mirror interface with polished focus views |
-| Mirror Mode | Working behind `VITE_MIRROR_MODE=true` |
-| Demo mode | Working behind `VITE_MIRRAGE_DEMO_MODE=true`; fake data is explicit |
-| Backend API | Working FastAPI service |
-| Assistant | Runtime, provider routing, fallback, and deterministic handlers work; default provider is still `stub` |
-| Voice | Browser push-to-talk, browser speech synthesis, and backend presence events |
-| Wake word | Local engine boundary and OpenWakeWord provider prepared; real model and microphone testing still required |
-| Weather | Live backend weather endpoint with fallback |
-| Calendar | Google Calendar OAuth and read-only schedule views |
-| Spotify | OAuth, current playback, artwork, and basic controls |
-| Memory | Local SQLite preferences, facts, goals, and routines |
-| Operations | Production Compose, health checks, logs, startup validation, local backups |
-| Proactive assistant | Local rule-based daily nudge from context sources |
-| Identity and safety | v2 local identity store, trusted devices, permissions, approvals, and audit logs |
-| Relationships | Consent-based lifecycle with no permission side effects |
-| Personalization | Private profiles, human sessions, deterministic greetings, and explicit shared context |
-| Agents | Opt-in bounded runs with registered tools, approval gates, limits, persistence, and audit; unrestricted autonomy is disabled |
-| Smart home | Home Assistant foundation with safe domains; real devices require local configuration |
-| Hardware | Physical build plan documented; real parts still need testing |
-| Vision | Not built yet |
+| [Public GitHub Pages demo](https://bawan-dev.github.io/Mirrage/) | A static, fictional walkthrough. Click the mirror surface for controls. It does not use the microphone, camera, backend, local models, or private accounts. |
+| `Mirrage Local AI.cmd` | Disposable Windows bench for offline wake and dictation, local Ollama chat, and speech output. Test identities and databases are created afresh. |
+| `Mirrage Household.cmd` | Persistent local Windows bench for the above, opt-in memory, verified owner review, and experimental webcam vision. Starts locked. |
+| `Mirrage Owner.cmd` | The same Household installation, with a one-time request for Windows Hello on launch after enrolment. It still requires Windows verification. |
+
+## What works in the Windows prototype
+
+- **Ambient voice:** for the Windows bench, say “Mirrage”, wait for the on-screen listening edge, then speak. Vosk handles wake and dictation on the laptop; Ollama can answer ordinary Guest questions without a phone. Speech plays through Windows using an original British butler-style voice when its optional Piper model is installed. The on-screen glow is not a physical LED.
+- **Private access:** one-time phone approval can enrol a Windows Hello passkey. In Household mode the registration survives a restart; private information still requires a verified session. Saying a name or matching a camera greeting never unlocks the mirror.
+- **Household memory:** after opt-in, verified users can save clear facts about their own name, age, work and routine from deliberate voice or typed requests without saying “remember”. Facts are stored locally by profile, can be removed, and survive restarts. The verified owner can review stored household facts and memory actions. External inboxes, background audio and full transcripts are not part of that log.
+- **Experimental vision:** after explicitly enabling the webcam, the current Room mode can count visible faces and recognise more than one explicitly enrolled, consenting person. Ambiguous or unknown matches remain unnamed. “What am I holding?” sends only a single centred image to the local Ollama vision model. The browser prototype has a visible camera indicator and off control. It does not save footage or use live infrared. Face greetings do not authenticate anyone.
+- **Information and services:** live weather uses approximate location with permission, or an explicitly chosen city. Selected regional news feeds require internet and are for prototype use. Google Calendar, Spotify and Home Assistant have code paths requiring separate configuration; the standard Household launcher does not connect accounts or devices. The phone companion is a separate preview, not a downloadable or linked consumer app.
+
+## Verified versus still open
+
+| Verified | Still open |
+| --- | --- |
+| Local Ollama reply, live wake and voice reported in the Windows test, and synthetic browser speech tests. | A tuned commercial wake model, robust spoken conversation in a room, and real deployment audio validation. |
+| Restart persistence, lock enforcement, signed passkey assertions, and cross-profile access checks in isolated tests. | Real face/PIN prompts across target devices and consumer household onboarding. |
+| Room camera controls in a simulated Brave webcam, multi-face matching with synthetic data, and local vision returning `pillow` from a centred test photo. | Live multi-person recognition, continuous IR, room-wide occupancy, and object accuracy in real lighting. |
+| Fictional public UI on GitHub Pages and independently exercised local integrations. | Actual mobile pairing and app-store release, hardware-assembled mirror, real LEDs, provider approvals, and production deployment. |
+
+**Next product direction:** make sight a normal part of conversation, not a mode customers manage. Keep informed consent, a visible camera indicator, a “stop looking” command, and separate authentication for private data. The current Room mode is a test surface for those capabilities, not the intended final interaction.
+
+## Try it locally
+
+Start with [the Windows Household guide](docs/household-windows-test.md), [local voice setup](docs/local-voice-test.md), and [the Room mode test](docs/room-mode-test.md). Optional resources and integration steps are documented in the [face lab](docs/local-face-lab.md), [object vision](docs/room-object-vision.md), [voice setup](docs/warm-voice-test.md), and [local integration guide](docs/local-integration-test.md). The default backend assistant remains a stub unless a real provider is configured; the Windows AI shortcuts use a model already installed in Ollama.
+
+The [slim-mount plan](hardware/slim-mount-plan.md) supersedes the earlier deep enclosure parts list. See the [premium product brief](docs/premium-product.md) for the £1,000 design target and the hardware checks still needed.
 
 ## Screenshots And Demo
 
@@ -558,7 +388,7 @@ startup rejects that setting. The complete identity walkthrough is in
 - run `docker compose up --build` when development Docker changes
 - run `docker compose -f docker-compose.prod.yml config` when production Docker changes
 
-Browser voice works best in Chrome or Edge because it uses browser speech recognition and speech synthesis. Wake-word audio should be handled by a local engine. This repo now includes the backend wake engine boundary and OpenWakeWord provider support, but not a trained or hardware-tested `Hey Mirrage` model asset.
+The standard web assistant can use browser speech APIs. The Windows local launchers instead use offline Vosk input and local speech output. A commercially cleared and hardware-tested branded wake model is not included.
 
 Spotify playback controls require a connected Spotify account and an active Spotify
 device. The first token store is in process memory, so reconnect after backend

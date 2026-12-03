@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import App from './App';
+import { demoModeConfig } from './config';
 import { PhoneApprovalPage } from './components/PhoneApproval';
 import './styles.css';
 
@@ -12,6 +13,7 @@ if (!rootElement) {
 }
 
 const phoneApproval =
+  !demoModeConfig.enabled &&
   new URLSearchParams(window.location.search).get('phone-approval') === '1';
 
 createRoot(rootElement).render(
