@@ -30,6 +30,7 @@ from backend.app.schemas import (
     PresenceTransitionRequest,
     ProactiveSummaryResponse,
     SmartHomeActionResponse,
+    SmartHomeBrightnessRequest,
     SmartHomeEntitiesResponse,
     SmartHomeEntityResponse,
     SmartHomeStatusResponse,
@@ -338,6 +339,33 @@ def turn_off_smart_home_entity(
     )
 
 
+@router.post("/api/smart-home/entities/{entity_id}/brightness")
+def set_smart_home_light_brightness(
+    entity_id: str,
+    request: SmartHomeBrightnessRequest,
+    principal: AuthenticatedPrincipal = Depends(
+        require_permission(
+            Permission.SMART_HOME_CONTROL_LOW_RISK.value,
+            resource_type="smart_home",
+            risk_level="low",
+            human_session_required=True,
+        )
+    ),
+) -> SmartHomeActionResponse:
+    if principal.authentication_method != "trusted_device":
+        _audit_smart_home_result(principal, entity_id, "set_brightness", "blocked")
+        raise HTTPException(
+            status_code=403, detail="Trusted-device authentication is required."
+        )
+    _authorize_smart_home_action(principal, entity_id, "set_brightness")
+    return _run_smart_home_action(
+        lambda: smart_home_service.set_brightness(entity_id, request.brightness_pct),
+        principal=principal,
+        entity_id=entity_id,
+        action="set_brightness",
+    )
+
+
 @router.post("/api/smart-home/scenes/{entity_id}/activate")
 def activate_smart_home_scene(
     entity_id: str,
@@ -427,7 +455,8 @@ def _run_smart_home_action(
     except SmartHomeProviderError as exc:
         _audit_smart_home_result(principal, entity_id, action, "provider_error")
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    _audit_smart_home_result(principal, entity_id, action, "success")
+    outcome = "success" if response.status == "ok" else "unconfirmed"
+    _audit_smart_home_result(principal, entity_id, action, outcome)
     return response
 
 

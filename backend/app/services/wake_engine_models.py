@@ -47,7 +47,7 @@ class WakeEngineConfig:
     def model_configured(self) -> bool:
         if not self.model_path:
             return False
-        return Path(self.model_path).expanduser().exists()
+        return Path(self.model_path).expanduser().is_file()
 
 
 def get_wake_engine_config() -> WakeEngineConfig:
@@ -88,9 +88,33 @@ def validate_wake_engine_config(config: WakeEngineConfig) -> list[str]:
         issues.append("Wake engine cooldown must be zero or greater.")
 
     if config.enabled:
+        if config.phrase.casefold().split() != settings.wake_phrase.casefold().split():
+            issues.append(
+                "Wake engine phrase must match the Mirrage presence wake phrase."
+            )
+        if config.provider == "openwakeword" and config.sample_rate != 16000:
+            issues.append("OpenWakeWord requires mono 16 kHz microphone audio.")
         if not config.model_path:
             issues.append("Wake engine model path is not configured.")
         elif not config.model_configured:
             issues.append("Wake engine model file was not found.")
+        elif config.provider == "openwakeword":
+            path = Path(config.model_path)
+            if path.suffix.lower() not in {".onnx", ".tflite"}:
+                issues.append("OpenWakeWord model must be ONNX or TFLite.")
+            original = path.stem.lower().replace("-", "_")
+            for model, phrase in {
+                "hey_mycroft": "hey mycroft",
+                "hey_jarvis": "hey jarvis",
+                "alexa": "alexa",
+                "hey_rhasspy": "hey rhasspy",
+            }.items():
+                if original in {model, f"{model}_v0.1"} and (
+                    " ".join(config.phrase.casefold().split()) != phrase
+                ):
+                    issues.append(
+                        f"The upstream classifier detects '{phrase}', "
+                        "not the configured wake phrase."
+                    )
 
     return issues

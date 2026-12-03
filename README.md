@@ -38,7 +38,23 @@ The premium prototype adds a true-black mirror surface, a Good Morning
 briefing, explicit guest and demo states, and a display lock for an active
 personal session. Demo weather and details are samples, not live data.
 The lock protects the display; it is not a hardware microphone switch.
-This prototype does not add mirror-side sign-in or device pairing.
+The local hardware-integration prototype adds four independently testable paths:
+
+- [Private phone approval](docs/mirror-phone-approval.md): use a registered mirror
+  and a separately enrolled phone over HTTPS. A short-lived one-time code opens
+  a temporary personal session. Bluetooth is not the unlock mechanism.
+- [Local face lab](docs/local-face-lab.md): open Household Identity in the normal
+  (non-demo, non-kiosk) app. One-frame, consent-based matching uses a temporary
+  in-memory template and cannot unlock or show private information.
+- [Wake bench](docs/openwakeword.md): an offline fixture test verifies the local
+  classifier path. It does not ship a branded or commercially cleared wake
+  model and does not prove offline conversation.
+- [Light dimming](docs/light-brightness.md): a registered personal session can
+  dim compatible Home Assistant lights; demo actions stay synthetic.
+
+The [slim-mount plan](hardware/slim-mount-plan.md) supersedes the earlier
+deep-enclosure parts list. Reuse a display and compare mirror coupons before
+purchasing a monitor or any custom glass.
 
 To preview the fictional mirror locally, from the repository root in PowerShell:
 

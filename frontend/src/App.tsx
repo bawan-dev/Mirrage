@@ -8,12 +8,16 @@ import {
   type ReactNode,
 } from 'react';
 
+import PhoneApproval from './components/PhoneApproval';
 import PremiumPrivacy from './components/PremiumPrivacy';
+import FaceRecognitionLab from './components/FaceRecognitionLab';
+import LightBrightnessControl from './components/LightBrightnessControl';
 
 import {
   activateSmartHomeScene,
   answerRelationship,
   archiveSharedContext,
+  claimMirrorUnlock,
   createHumanSession,
   createRelationship,
   createSharedContext,
@@ -58,6 +62,7 @@ import {
   setHumanSessionToken,
   shareContext,
   setTrustedDeviceToken,
+  startMirrorUnlock,
   updateMyProfile,
 } from './api';
 import { AgentWorkspace } from './components/AgentWorkspace';
@@ -493,6 +498,14 @@ export default function App() {
   const briefingOpener = useRef<HTMLElement | null>(null);
   const mirrorLockedRef = useRef(false);
   const [mirrorLocked, setMirrorLocked] = useState(false);
+  const [mirrorCode, setMirrorCode] = useState<{
+    code: string;
+    expiresAt: number;
+  } | null>(null);
+  const [mirrorSessionExpiry, setMirrorSessionExpiry] = useState(0);
+  const [mirrorPairingBusy, setMirrorPairingBusy] = useState(false);
+  const [mirrorPairingMessage, setMirrorPairingMessage] = useState('');
+  const [mirrorDeviceSetup, setMirrorDeviceSetup] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const wakeRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const handledWakeSequenceRef = useRef<number | null>(null);
@@ -541,7 +554,10 @@ export default function App() {
   const [identityPrincipal, setIdentityPrincipal] =
     useState<IdentityPrincipal | null>(null);
   const personalMirror =
-    !mirrorLocked && Boolean(identityPrincipal?.human_session_active);
+    !mirrorLocked &&
+    identityPrincipal?.device_type === 'mirror' &&
+    identityPrincipal.human_session_active &&
+    mirrorSessionExpiry > now.getTime();
   const privateFocusAllowed = !isMirrorMode || isDemoMode || personalMirror;
   const [identityUsers, setIdentityUsers] = useState<IdentityUser[]>([]);
   const [trustedDevices, setTrustedDevices] = useState<TrustedDevice[]>([]);
@@ -2566,7 +2582,62 @@ export default function App() {
     });
   }
 
-  function lockMirror() {
+  async function requestMirrorApproval() {
+    setMirrorPairingBusy(true);
+    setMirrorPairingMessage('');
+    try {
+      const result = await startMirrorUnlock();
+      setMirrorCode({
+        code: result.code,
+        expiresAt: Date.now() + result.expires_in_seconds * 1000,
+      });
+    } catch {
+      setMirrorPairingMessage(
+        'Could not start approval. Check the connection and this mirror’s enrollment.',
+      );
+    } finally {
+      setMirrorPairingBusy(false);
+    }
+  }
+
+  async function finishMirrorUnlock() {
+    if (!mirrorCode || Date.now() >= mirrorCode.expiresAt) return;
+    setMirrorPairingBusy(true);
+    setMirrorPairingMessage('');
+    try {
+      const result = await claimMirrorUnlock(mirrorCode.code);
+      const expiresAt = Date.parse(result.session.expires_at);
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        setMirrorCode(null);
+        setMirrorPairingMessage('The approval expired. Request a new code.');
+        return;
+      }
+      setHumanSessionToken(result.token);
+      setMirrorSessionExpiry(expiresAt);
+      mirrorLockedRef.current = false;
+      setMirrorLocked(false);
+      setMirrorCode(null);
+      setIdentitySessionVersion((current) => current + 1);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'Request failed: 409') {
+        setMirrorPairingMessage(
+          'Waiting for approval in Household Identity on your phone.',
+        );
+      } else {
+        setMirrorCode(null);
+        setMirrorPairingMessage(
+          'The approval could not be confirmed. Request a new code.',
+        );
+      }
+    } finally {
+      setMirrorPairingBusy(false);
+    }
+  }
+
+  const lockMirror = useCallback(() => {
+    setMirrorSessionExpiry(0);
+    setMirrorCode(null);
+    setMirrorPairingMessage('');
     mirrorLockedRef.current = true;
     setMirrorLocked(true);
     setActiveView('home');
@@ -2592,7 +2663,16 @@ export default function App() {
     void revocation.catch(() => {
       // The local mirror remains in Guest even when remote revocation fails.
     });
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!mirrorSessionExpiry) return;
+    const timer = window.setTimeout(
+      lockMirror,
+      Math.max(0, mirrorSessionExpiry - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [lockMirror, mirrorSessionExpiry]);
 
   async function handleProfileUpdate(update: PersonalizationProfileUpdate) {
     if (isDemoMode) {
@@ -2807,12 +2887,100 @@ export default function App() {
             }
             onOpen={openFocus}
             privacy={
-              <PremiumPrivacy
-                mode={
-                  isDemoMode ? 'demo' : personalMirror ? 'personal' : 'guest'
-                }
-                onLock={personalMirror ? lockMirror : undefined}
-              />
+              <div className="flex max-w-full flex-col items-start gap-2">
+                <PremiumPrivacy
+                  mode={
+                    isDemoMode ? 'demo' : personalMirror ? 'personal' : 'guest'
+                  }
+                  onLock={personalMirror ? lockMirror : undefined}
+                />
+                {!isDemoMode && !personalMirror && (
+                  <div className="mirrage-unlock grid max-w-72 gap-2 text-sm">
+                    {identityPrincipal?.device_type === 'mirror' ? (
+                      mirrorCode && mirrorCode.expiresAt > now.getTime() ? (
+                        <>
+                          <p>
+                            Open this address on your enrolled phone, then enter
+                            the code.
+                          </p>
+                          <p className="break-all text-xs text-white/70">
+                            {window.location.origin +
+                              window.location.pathname +
+                              '?phone-approval=1'}
+                          </p>
+                          <code className="text-lg font-semibold tracking-widest">
+                            {mirrorCode.code.match(/.{4}/g)?.join(' ')}
+                          </code>
+                          <button
+                            className="mirrage-privacy-lock min-h-11 rounded-full border border-white/25 px-4"
+                            type="button"
+                            disabled={mirrorPairingBusy}
+                            onClick={() => void finishMirrorUnlock()}
+                          >
+                            Finish unlock
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          className="mirrage-privacy-lock min-h-11 rounded-full border border-white/25 px-4"
+                          type="button"
+                          disabled={mirrorPairingBusy}
+                          onClick={() => void requestMirrorApproval()}
+                        >
+                          {mirrorCode ? 'Get a new code' : 'Unlock with phone'}
+                        </button>
+                      )
+                    ) : (
+                      <>
+                        <button
+                          className="min-h-11 text-left underline"
+                          type="button"
+                          aria-expanded={mirrorDeviceSetup}
+                          onClick={() =>
+                            setMirrorDeviceSetup(!mirrorDeviceSetup)
+                          }
+                        >
+                          Set up enrolled mirror
+                        </button>
+                        {mirrorDeviceSetup && (
+                          <form
+                            className="grid gap-2"
+                            onSubmit={handleIdentityTokenSubmit}
+                          >
+                            <input
+                              className="min-h-11 rounded border border-white/25 px-2"
+                              type="password"
+                              aria-label="Enrolled mirror device token"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={identityTokenDraft}
+                              onChange={(event) =>
+                                setIdentityTokenDraft(event.target.value)
+                              }
+                            />
+                            <button
+                              className="min-h-11 rounded border border-white/25 px-2"
+                              type="submit"
+                              disabled={
+                                identityState.isLoading ||
+                                !identityTokenDraft.trim()
+                              }
+                            >
+                              Connect enrolled mirror
+                            </button>
+                            {identityState.error && (
+                              <p role="status">{identityState.error}</p>
+                            )}
+                          </form>
+                        )}
+                      </>
+                    )}
+                    {mirrorPairingMessage && (
+                      <p role="status">{mirrorPairingMessage}</p>
+                    )}
+                  </div>
+                )}
+              </div>
             }
             privateFocusAllowed={privateFocusAllowed}
             proactiveNudge={privateFocusAllowed ? proactiveNudge : ''}
@@ -2938,7 +3106,20 @@ export default function App() {
 
         {activeView === 'smart-home' && privateFocusAllowed && (
           <SmartHomeFocus
+            demo={isDemoMode}
             entities={smartHomeEntities}
+            onBrightnessObserved={(updated) =>
+              setSmartHomeEntities((current) =>
+                current
+                  ? {
+                      ...current,
+                      items: current.items.map((item) =>
+                        item.entity_id === updated.entity_id ? updated : item,
+                      ),
+                    }
+                  : current,
+              )
+            }
             onClose={closeFocus}
             onEntityAction={(entity, action) =>
               void handleSmartHomeEntityAction(entity, action)
@@ -2958,6 +3139,7 @@ export default function App() {
             auditEvents={auditEvents}
             devices={trustedDevices}
             identityState={identityState}
+            enableLocalCameraLab={!isDemoMode}
             onClose={closeFocus}
             onActivateHumanSession={() => void handleActivateHumanSession()}
             onDisableUser={(user) => void handleDisableIdentityUser(user)}
@@ -4143,6 +4325,8 @@ function MediaFocus({
 }
 
 interface SmartHomeFocusProps {
+  demo: boolean;
+  onBrightnessObserved: (entity: SmartHomeEntity) => void;
   entities: SmartHomeEntitiesResponse | null;
   onClose: () => void;
   onEntityAction: (
@@ -4157,7 +4341,9 @@ interface SmartHomeFocusProps {
 }
 
 function SmartHomeFocus({
+  demo,
   entities,
+  onBrightnessObserved,
   onClose,
   onEntityAction,
   onRefresh,
@@ -4230,6 +4416,8 @@ function SmartHomeFocus({
           </div>
 
           <SmartHomeEntitySection
+            demo={demo}
+            onBrightnessObserved={onBrightnessObserved}
             emptyText="No lights or switches discovered."
             entities={controlItems}
             isBusy={smartHomeState.isLoading}
@@ -4255,12 +4443,16 @@ function SmartHomeFocus({
 }
 
 function SmartHomeEntitySection({
+  demo,
+  onBrightnessObserved,
   emptyText,
   entities,
   isBusy,
   onEntityAction,
   title,
 }: {
+  demo: boolean;
+  onBrightnessObserved: (entity: SmartHomeEntity) => void;
   emptyText: string;
   entities: SmartHomeEntity[];
   isBusy: boolean;
@@ -4302,6 +4494,12 @@ function SmartHomeEntitySection({
                   Off
                 </button>
               </div>
+              <LightBrightnessControl
+                demo={demo}
+                disabled={isBusy}
+                entity={entity}
+                onObserved={onBrightnessObserved}
+              />
             </article>
           ))}
         </div>
@@ -5034,6 +5232,7 @@ function RelationshipList({
 
 interface IdentityFocusProps {
   auditEvents: AuditEvent[];
+  enableLocalCameraLab: boolean;
   devices: TrustedDevice[];
   identityState: IdentityUiState;
   onActivateHumanSession: () => void;
@@ -5053,6 +5252,7 @@ interface IdentityFocusProps {
 
 function IdentityFocus({
   auditEvents,
+  enableLocalCameraLab,
   devices,
   identityState,
   onActivateHumanSession,
@@ -5079,6 +5279,12 @@ function IdentityFocus({
         title="Household Identity"
       />
 
+      {enableLocalCameraLab && (
+        <section className="ambient-onboarding">
+          <FaceRecognitionLab />
+        </section>
+      )}
+
       {!principal ? (
         <section className="ambient-identity-login">
           <p className={labelClass}>Trusted Device</p>
@@ -5104,6 +5310,10 @@ function IdentityFocus({
         </section>
       ) : (
         <div className="ambient-identity">
+          {principal.device_type === 'phone' &&
+            principal.authentication_method === 'trusted_device' && (
+              <PhoneApproval />
+            )}
           <section className="ambient-identity-current">
             <p className={labelClass}>Active Identity</p>
             <h2>{principal.display_name}</h2>
@@ -5116,6 +5326,7 @@ function IdentityFocus({
                 : 'device identity only'}
             </p>
             {!principal.human_session_active &&
+              principal.device_type !== 'mirror' &&
               principal.authentication_method === 'trusted_device' && (
                 <p>
                   Activating a user is an explicit temporary selection. It does
@@ -5127,12 +5338,14 @@ function IdentityFocus({
                 Refresh
               </button>
               {!principal.human_session_active &&
+                principal.device_type !== 'mirror' &&
                 principal.authentication_method === 'trusted_device' && (
                   <button type="button" onClick={onActivateHumanSession}>
                     Activate selected user
                   </button>
                 )}
               {principal.human_session_active &&
+                principal.device_type !== 'mirror' &&
                 principal.authentication_method === 'trusted_device' && (
                   <button type="button" onClick={onEndHumanSession}>
                     End human session

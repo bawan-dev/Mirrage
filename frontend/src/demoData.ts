@@ -358,9 +358,10 @@ export const demoSmartHomeEntities: SmartHomeEntitiesResponse = {
       friendly_name: 'Mirror Accent',
       last_updated: now.toISOString(),
       name: 'Mirror Accent',
+      brightness_pct: 35,
       room: 'Bedroom',
       state: 'on',
-      supported_actions: ['turn-on', 'turn-off'],
+      supported_actions: ['turn-on', 'turn-off', 'set_brightness'],
     },
     {
       available: true,

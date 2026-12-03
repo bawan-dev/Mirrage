@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from backend.app.services import mirror_pairing
 from backend.app.services.authentication import (
     get_optional_principal,
     require_permission,
@@ -390,6 +391,47 @@ def archive_context(
     return result
 
 
+_mirror_session_permission = require_permission(
+    Permission.HUMAN_SESSION_MANAGE.value,
+    resource_type="interaction_session",
+    risk_level="low",
+)
+
+
+@router.post("/sessions/mirror/start", status_code=201)
+def start_mirror_unlock(
+    principal: AuthenticatedPrincipal = Depends(_mirror_session_permission),
+) -> mirror_pairing.PairingChallenge:
+    return mirror_pairing.start(principal)
+
+
+@router.post("/sessions/mirror/approve")
+def approve_mirror_unlock(
+    request: mirror_pairing.PairingCode,
+    principal: AuthenticatedPrincipal = Depends(_mirror_session_permission),
+) -> dict[str, bool]:
+    mirror_pairing.approve(principal, request.code)
+    return {"approved": True}
+
+
+@router.post("/sessions/mirror/claim", status_code=201)
+def claim_mirror_unlock(
+    request: mirror_pairing.PairingCode,
+    principal: AuthenticatedPrincipal = Depends(_mirror_session_permission),
+) -> HumanSessionEnrollmentResponse:
+    result = _call(mirror_pairing.claim, principal, request.code)
+    identity_store.append_audit_event(
+        event_type="human_session_started",
+        principal=principal,
+        action="human_session.start",
+        resource_type="interaction_session",
+        resource_id=result.session.public_id,
+        result="success",
+        reason="trusted_phone_approval",
+    )
+    return result
+
+
 @router.post("/sessions", status_code=201)
 def create_human_session(
     request: HumanSessionCreateRequest,
@@ -401,6 +443,8 @@ def create_human_session(
         )
     ),
 ) -> HumanSessionEnrollmentResponse:
+    if principal.device_type == "mirror":
+        raise HTTPException(403, "Approve a mirror session from an enrolled phone.")
     if not principal.device_id or principal.authentication_method != "trusted_device":
         raise HTTPException(
             status_code=409,

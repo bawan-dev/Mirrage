@@ -10,6 +10,8 @@ import logging
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
+from math import isfinite
+from numbers import Real
 from pathlib import Path
 from typing import Any
 
@@ -35,23 +37,12 @@ class OpenWakeWordEngine:
         try:
             import numpy as np  # type: ignore[import-not-found]
             import sounddevice as sd  # type: ignore[import-not-found]
-            from openwakeword.model import Model  # type: ignore[import-not-found]
         except ImportError as exc:
             raise WakeEngineRuntimeError(
-                "OpenWakeWord runtime is not installed. Install openwakeword, "
-                "sounddevice, and numpy on the target device."
+                "OpenWakeWord microphone dependencies are not installed."
             ) from exc
 
-        model_path = Path(config.model_path or "").expanduser()
-        if not model_path.exists():
-            raise WakeEngineRuntimeError("OpenWakeWord model file was not found.")
-
-        try:
-            model = Model(wakeword_models=[str(model_path)])
-        except Exception as exc:
-            raise WakeEngineRuntimeError(
-                "OpenWakeWord model could not be loaded."
-            ) from exc
+        model = load_openwakeword_model(Path(config.model_path or "").expanduser())
 
         device = _parse_microphone_device(config.microphone)
         logger.info(
@@ -86,12 +77,57 @@ class OpenWakeWordEngine:
                     mono_audio = np.asarray(audio).reshape(-1)
                     prediction = model.predict(mono_audio)
                     score = _extract_score(prediction)
-                    if score >= config.sensitivity:
+                    if score > 0 and score >= config.sensitivity:
                         on_detection(score, datetime.now(UTC).isoformat())
         except Exception as exc:
             raise WakeEngineRuntimeError(
                 "OpenWakeWord microphone listener failed."
             ) from exc
+
+
+def load_openwakeword_model(model_path: Path) -> Any:
+    """Load a single wake classifier and its features locally, never downloading."""
+    if not model_path.is_file():
+        raise WakeEngineRuntimeError("OpenWakeWord model file was not found.")
+    format_by_suffix = {".onnx": "onnx", ".tflite": "tflite"}
+    suffix = model_path.suffix.lower()
+    framework = format_by_suffix.get(suffix)
+    if framework is None:
+        raise WakeEngineRuntimeError("OpenWakeWord model must be ONNX or TFLite.")
+
+    try:
+        import openwakeword  # type: ignore[import-not-found]
+        from openwakeword.model import Model  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise WakeEngineRuntimeError(
+            "OpenWakeWord runtime is not installed. See docs/openwakeword.md."
+        ) from exc
+
+    default_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
+    features = {}
+    for key, filename in {
+        "melspec_model_path": f"melspectrogram{suffix}",
+        "embedding_model_path": f"embedding_model{suffix}",
+    }.items():
+        adjacent = model_path.with_name(filename)
+        path = adjacent if adjacent.is_file() else default_dir / filename
+        if not path.is_file():
+            raise WakeEngineRuntimeError(
+                f"OpenWakeWord feature model {filename} is missing. "
+                "Place the matching feature files alongside the classifier."
+            )
+        features[key] = str(path)
+    try:
+        return Model(
+            wakeword_models=[str(model_path)],
+            inference_framework=framework,
+            **features,
+        )
+    except Exception as exc:
+        raise WakeEngineRuntimeError(
+            f"OpenWakeWord could not load the {framework.upper()} classifier. "
+            "Check the matching runtime and feature files."
+        ) from exc
 
 
 def _parse_microphone_device(value: str | None) -> int | str | None:
@@ -105,15 +141,15 @@ def _parse_microphone_device(value: str | None) -> int | str | None:
 
 
 def _extract_score(prediction: Any) -> float:
-    if isinstance(prediction, dict):
-        values = [
+    values = prediction.values() if isinstance(prediction, dict) else [prediction]
+    return max(
+        (
             float(value)
-            for value in prediction.values()
-            if isinstance(value, int | float)
-        ]
-        return max(values, default=0.0)
-
-    if isinstance(prediction, int | float):
-        return float(prediction)
-
-    return 0.0
+            for value in values
+            if isinstance(value, Real)
+            and not isinstance(value, bool)
+            and isfinite(value)
+            and 0 <= value <= 1
+        ),
+        default=0.0,
+    )

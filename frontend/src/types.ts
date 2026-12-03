@@ -385,6 +385,7 @@ export interface SmartHomeEntity {
   friendly_name: string | null;
   supported_actions: string[];
   last_updated: string | null;
+  brightness_pct?: number | null;
 }
 
 export interface SmartHomeEntitiesResponse {

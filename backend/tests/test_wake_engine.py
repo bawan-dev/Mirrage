@@ -210,3 +210,36 @@ def test_environment_validation_checks_wake_engine_sensitivity(
         issue.field == "MIRRAGE_WAKE_ENGINE_SENSITIVITY" and issue.level == "error"
         for issue in issues
     )
+
+
+def test_openwakeword_rejects_directory_wrong_sample_rate_and_wrong_phrase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    monkeypatch.setattr(settings, "wake_phrase", "Hey Mirrage")
+    config = WakeEngineConfig(
+        enabled=True,
+        provider="openwakeword",
+        model_path=str(tmp_path),
+        phrase="Hey Mycroft",
+        sensitivity=0.5,
+        microphone=None,
+        sample_rate=48000,
+        frame_ms=80,
+        cooldown_seconds=3,
+    )
+    issues = validate_wake_engine_config(config)
+    assert any("16 kHz" in issue for issue in issues)
+    assert any("presence wake phrase" in issue for issue in issues)
+    assert any("file was not found" in issue for issue in issues)
+
+    baseline = tmp_path / "hey_mycroft_v0.1.onnx"
+    baseline.touch()
+    baseline_config = replace(config, model_path=str(baseline), sample_rate=16000)
+    mislabeled = replace(baseline_config, phrase="Hey Mirrage")
+    assert any(
+        "hey mycroft" in issue for issue in validate_wake_engine_config(mislabeled)
+    )
+    monkeypatch.setattr(settings, "wake_phrase", "Hey Mycroft")
+    assert validate_wake_engine_config(baseline_config) == []
