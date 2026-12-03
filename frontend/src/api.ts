@@ -285,6 +285,16 @@ export function runSmartHomeEntityAction(
   );
 }
 
+export function setSmartHomeLightBrightness(
+  entityId: string,
+  brightnessPct: number,
+): Promise<SmartHomeActionResult> {
+  return postJson<SmartHomeActionResult>(
+    `/api/smart-home/entities/${encodeURIComponent(entityId)}/brightness`,
+    { brightness_pct: brightnessPct },
+  );
+}
+
 export function activateSmartHomeScene(
   entityId: string,
 ): Promise<SmartHomeActionResult> {
@@ -375,6 +385,25 @@ export function revokeTrustedDevice(deviceId: string): Promise<TrustedDevice> {
 
 export function createHumanSession(): Promise<HumanSessionEnrollment> {
   return postJson<HumanSessionEnrollment>('/api/sessions', {});
+}
+
+export function startMirrorUnlock(): Promise<{
+  code: string;
+  expires_in_seconds: number;
+}> {
+  return postJson('/api/sessions/mirror/start', {});
+}
+
+export function approveMirrorUnlock(
+  code: string,
+): Promise<{ approved: boolean }> {
+  return postJson('/api/sessions/mirror/approve', { code });
+}
+
+export function claimMirrorUnlock(
+  code: string,
+): Promise<HumanSessionEnrollment> {
+  return postJson('/api/sessions/mirror/claim', { code });
 }
 
 export function endHumanSession(): Promise<HumanSession> {

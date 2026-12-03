@@ -33,11 +33,11 @@ def _user(role: str = "owner", name: str | None = None):
     )
 
 
-def _device(user, *, name: str = "Test Device"):
+def _device(user, *, name: str = "Test Device", device_type: str = "mirror"):
     return identity_store.enroll_device(
         user_public_id=user.public_id,
         display_name=name,
-        device_type="mirror",
+        device_type=device_type,
         trust_level="trusted",
     )
 
@@ -292,7 +292,7 @@ def test_owner_management_endpoints_do_not_return_device_secrets(
 ) -> None:
     _disable_dev_bypass(monkeypatch)
     owner = _user()
-    owner_device = _device(owner)
+    owner_device = _device(owner, device_type="desktop")
     family = client.post(
         "/api/identity/users",
         headers=_headers(owner_device.token),
@@ -340,7 +340,7 @@ def test_explicit_deny_is_enforced_on_owner_management_route(
 ) -> None:
     _disable_dev_bypass(monkeypatch)
     owner = _user()
-    owner_device = _device(owner)
+    owner_device = _device(owner, device_type="desktop")
     identity_store.set_permission_override(
         user_public_id=owner.public_id,
         permission=Permission.IDENTITY_DEVICES_MANAGE.value,

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mirrage local face model smoke check</title>
+  </head>
+  <body>
+    <h1>Mirrage local face model smoke check</h1>
+    <p id="result" role="status">Loading the local models…</p>
+    <script type="module">
+      import {
+        loadLocalFaceRuntime,
+        describeLocalFace,
+      } from '../src/localFaceMatch.ts';
+      const result = document.getElementById('result');
+      try {
+        const runtime = await loadLocalFaceRuntime();
+        const frame = document.createElement('canvas');
+        frame.width = 320;
+        frame.height = 320;
+        // A deliberately blank synthetic image; never access camera or real faces.
+        frame.getContext('2d').fillRect(0, 0, 320, 320);
+        try {
+          await describeLocalFace(runtime, frame);
+          throw new Error('The detector falsely matched a blank frame.');
+        } catch (error) {
+          if (
+            !String(error.message).startsWith('No face found.') ||
+            frame.width !== 0
+          )
+            throw error;
+        }
+        result.textContent =
+          'PASS: real models loaded locally, rejected a blank frame, and cleared the canvas.';
+      } catch (error) {
+        result.textContent = 'FAIL: ' + error.message;
+      }
+    </script>
+  </body>
+</html>

@@ -151,6 +151,52 @@ class SmartHomeService:
     def turn_off(self, entity_id: str) -> SmartHomeActionResponse:
         return self._run_control(entity_id, "turn_off")
 
+    def set_brightness(
+        self, entity_id: str, brightness_pct: int
+    ) -> SmartHomeActionResponse:
+        self._ensure_configured()
+        safe_entity_id = validate_entity_id(entity_id)
+        if entity_domain(safe_entity_id) != "light":
+            raise SmartHomeSafetyError(
+                "Brightness is only allowed for dimmable lights."
+            )
+        if type(brightness_pct) is not int or not 1 <= brightness_pct <= 100:
+            raise SmartHomeSafetyError(
+                "Brightness must be a whole number from 1 to 100."
+            )
+
+        before = self.get_entity(safe_entity_id)
+        if (
+            before.entity_id != safe_entity_id
+            or "set_brightness" not in before.supported_actions
+        ):
+            raise SmartHomeSafetyError("This light does not report brightness control.")
+        if not before.available:
+            raise SmartHomeSafetyError("This light is unavailable.")
+
+        self.provider.set_light_brightness(safe_entity_id, brightness_pct)
+        try:
+            after = self.get_entity(safe_entity_id)
+        except SmartHomeProviderError:
+            after = None
+        if after is not None and after.entity_id != safe_entity_id:
+            after = None
+        if (
+            after is not None
+            and after.state == "on"
+            and after.brightness_pct == brightness_pct
+        ):
+            return SmartHomeActionResponse(
+                status="ok",
+                message=f"{after.name} reports {brightness_pct}% brightness.",
+                entity=after,
+            )
+        return SmartHomeActionResponse(
+            status="unconfirmed",
+            message=f"Requested {brightness_pct}%. Waiting for device confirmation.",
+            entity=after,
+        )
+
     def activate_scene(self, entity_id: str) -> SmartHomeActionResponse:
         return self._run_control(entity_id, "activate")
 

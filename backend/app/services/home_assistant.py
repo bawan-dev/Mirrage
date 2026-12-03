@@ -64,6 +64,14 @@ class HomeAssistantClient:
             json={"entity_id": safe_entity_id},
         )
 
+    def set_light_brightness(self, entity_id: str, brightness_pct: int) -> None:
+        safe_entity_id = validate_entity_id(entity_id)
+        self._request(
+            "POST",
+            "/api/services/light/turn_on",
+            json={"entity_id": safe_entity_id, "brightness_pct": brightness_pct},
+        )
+
     def _request(
         self,
         method: str,

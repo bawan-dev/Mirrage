@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mirrage | Optical Bench</title>
+<style>
+:root { color-scheme:dark; font:16px/1.5 system-ui,sans-serif; }
+* { box-sizing:border-box; }
+body { margin:0; background:#000; color:#eee; }
+header { display:flex; gap:.65rem; align-items:center; flex-wrap:wrap; padding:1rem; background:#141414; }
+header strong { margin-right:1rem; letter-spacing:.1em; }
+button { color:inherit; background:#262626; border:1px solid #777; padding:.55rem .85rem; border-radius:.35rem; font:inherit; cursor:pointer; }
+button[aria-pressed=true] { background:#eee; color:#111; }
+button:focus-visible { outline:2px solid #adccff; outline-offset:3px; }
+main { min-height:70vh; padding:clamp(1rem,5vw,4rem); color:#fff; }
+h1,p { margin:0 0 .5em; }
+.clock { font-size:clamp(2.5rem,9vw,7rem); line-height:1; font-weight:550; font-variant-numeric:tabular-nums; }
+.copy { font-size:clamp(1rem,3vw,2.1rem); }
+.small-copy { font-size:clamp(.8rem,1.6vw,1.25rem); }
+#nearblack p { max-width:40rem; }
+.patches { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:.55rem; }
+.patch { height:clamp(3rem,15vh,8rem); border:1px solid #333; }
+.screening header { display:none; }
+.screening main { min-height:100vh; }
+#screen-help { margin-left:auto; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header id="controls" aria-label="Bench controls">
+<strong>MIRRAGE / OPTICAL BENCH</strong>
+<button data-pattern="reading" aria-pressed="true">Reading</button>
+<button data-pattern="nearblack" aria-pressed="false">Near-black</button>
+<button data-pattern="black" aria-pressed="false">Black</button>
+<button id="present" title="Esc returns to the controls">Present</button>
+<span id="screen-help" role="status">Present hides controls. Esc returns.</span>
+</header>
+<main aria-label="Optical test target" tabindex="-1">
+<section id="reading" aria-label="Reading target">
+<p class="clock">07:42</p>
+<h1 class="copy">Good morning</h1>
+<p class="copy">Next up at 09:15</p>
+<p class="small-copy">Bring the blue notebook</p>
+</section>
+<section id="nearblack" aria-label="Near-black patches" hidden>
+<h1>Near-black patches</h1>
+<p>Left to right: RGB 0, 4, 8, 16, 24, 40. This is a visual comparison, not a calibrated light measurement.</p>
+<div class="patches" aria-hidden="true"><div class="patch" style="background:#000"></div><div class="patch" style="background:#040404"></div><div class="patch" style="background:#080808"></div><div class="patch" style="background:#101010"></div><div class="patch" style="background:#181818"></div><div class="patch" style="background:#282828"></div></div>
+</section>
+<section id="black" aria-label="Black target. Monitor still powered on." hidden></section>
+</main>
+<script>
+const buttons = [...document.querySelectorAll("[data-pattern]")];
+const present = document.getElementById("present");
+const target = document.querySelector("main");
+function choose(pattern) {
+  for (const button of buttons) {
+    const selected = button.dataset.pattern === pattern;
+    button.setAttribute("aria-pressed", String(selected));
+    document.getElementById(button.dataset.pattern).hidden = !selected;
+  }
+}
+function stop() {
+  document.body.classList.remove("screening");
+  present.focus();
+}
+for (const button of buttons) button.addEventListener("click", () => choose(button.dataset.pattern));
+present.addEventListener("click", async () => {
+  document.body.classList.add("screening");
+  target.focus();
+  try { await document.documentElement.requestFullscreen(); } catch {
+    // File URLs and some browsers deny fullscreen. Escape still restores controls.
+  }
+});
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && document.body.classList.contains("screening")) stop();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.body.classList.contains("screening")) {
+    if (document.fullscreenElement) document.exitFullscreen().catch(stop);
+    else stop();
+  }
+});
+</script>
+</body>
+</html>

@@ -50,11 +50,12 @@ def _device_headers(enrollment) -> dict[str, str]:
 
 def _session_headers(client: TestClient, enrollment) -> dict[str, str]:
     headers = _device_headers(enrollment)
-    response = client.post("/api/sessions", headers=headers, json={})
-    assert response.status_code == 201, response.text
+    response = relationship_store.create_human_session(
+        enrollment.device.user_id, enrollment.device.public_id
+    )
     return {
         **headers,
-        "X-Mirrage-Human-Session": response.json()["token"],
+        "X-Mirrage-Human-Session": response.token,
     }
 
 
@@ -368,7 +369,7 @@ def test_human_session_token_is_returned_once_and_stored_as_hash(
     client: TestClient, enforced: None
 ) -> None:
     owner = _user("owner", "Sample Owner")
-    enrollment = _device(owner)
+    enrollment = _device(owner, device_type="desktop")
     created = client.post("/api/sessions", headers=_device_headers(enrollment), json={})
     token = created.json()["token"]
     session_id = created.json()["session"]["public_id"]

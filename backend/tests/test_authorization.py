@@ -14,6 +14,7 @@ from backend.app.services.authorization import (
 from backend.app.services.identity_models import AuthorizationRequest
 from backend.app.services.identity_store import identity_store
 from backend.app.services.permissions import Permission
+from backend.app.services.relationship_store import relationship_store
 from backend.app.services.smart_home import smart_home_service
 from backend.app.settings import settings
 
@@ -64,11 +65,12 @@ def _headers(token: str) -> dict[str, str]:
 
 def _session_headers(client: TestClient, enrollment) -> dict[str, str]:
     headers = _headers(enrollment.token)
-    response = client.post("/api/sessions", headers=headers, json={})
-    assert response.status_code == 201
+    response = relationship_store.create_human_session(
+        enrollment.device.user_id, enrollment.device.public_id
+    )
     return {
         **headers,
-        "X-Mirrage-Human-Session": response.json()["token"],
+        "X-Mirrage-Human-Session": response.token,
     }
 
 

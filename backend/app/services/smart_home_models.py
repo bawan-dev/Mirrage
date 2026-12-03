@@ -11,6 +11,9 @@ PROVIDER_NAME = "home_assistant"
 SUPPORTED_DOMAINS = ("light", "switch", "scene", "sensor", "binary_sensor")
 EXPOSED_SUPPORTED_DOMAINS = ("light", "switch", "scene", "sensor")
 CONTROL_DOMAINS = ("light", "switch")
+DIMMABLE_COLOR_MODES = frozenset(
+    {"brightness", "color_temp", "hs", "xy", "rgb", "rgbw", "rgbww"}
+)
 SCENE_DOMAIN = "scene"
 SENSOR_DOMAINS = ("sensor", "binary_sensor")
 BLOCKED_HIGH_RISK_DOMAINS = (
@@ -144,6 +147,29 @@ def normalize_entity(payload: dict[str, Any]) -> SmartHomeEntityResponse | None:
     name = friendly_name or _name_from_entity_id(raw_entity_id)
     state = str(payload.get("state") or "unknown")
 
+    color_modes = attributes.get("supported_color_modes")
+    dimmable = (
+        domain == "light"
+        and isinstance(color_modes, list)
+        and any(
+            isinstance(mode, str) and mode in DIMMABLE_COLOR_MODES
+            for mode in color_modes
+        )
+    )
+    actions = supported_actions_for_domain(domain)
+    if dimmable:
+        actions.append("set_brightness")
+
+    raw_brightness = attributes.get("brightness")
+    brightness_pct = (
+        round(raw_brightness * 100 / 255)
+        if dimmable
+        and state == "on"
+        and type(raw_brightness) is int
+        and 1 <= raw_brightness <= 255
+        else None
+    )
+
     return SmartHomeEntityResponse(
         entity_id=raw_entity_id,
         name=name,
@@ -157,7 +183,8 @@ def normalize_entity(payload: dict[str, Any]) -> SmartHomeEntityResponse | None:
             or attributes.get("room")
         ),
         friendly_name=friendly_name,
-        supported_actions=supported_actions_for_domain(domain),
+        supported_actions=actions,
+        brightness_pct=max(1, brightness_pct) if brightness_pct is not None else None,
         last_updated=_optional_str(payload.get("last_updated")),
     )
 

@@ -149,6 +149,11 @@ class SmartHomeEntityResponse(BaseModel):
     friendly_name: str | None
     supported_actions: list[str]
     last_updated: str | None
+    brightness_pct: int | None = None
+
+
+class SmartHomeBrightnessRequest(BaseModel):
+    brightness_pct: int = Field(strict=True, ge=1, le=100)
 
 
 class SmartHomeEntitiesResponse(BaseModel):

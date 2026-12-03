@@ -2420,3 +2420,359 @@ textarea {
     transition: none;
   }
 }
+
+/* Optical finish: dark pixels disappear into the glass. Colour is reserved for state. */
+:root {
+  --mirror-white: #f2f2f0;
+  --mirror-silver: #babbb9;
+  --mirror-accent: #cfe4e6;
+  --mirror-rule: rgb(242 242 240 / 21%);
+  --mirror-inset: clamp(1.25rem, 5vw, 6.5rem);
+}
+
+body,
+.mirror-mode,
+.mirror-mode .ambient-glass-layer {
+  background: #000;
+}
+
+.mirror-mode {
+  min-height: 100svh;
+}
+
+.mirror-mode :focus-visible,
+.ambient-home :focus-visible,
+.focus-panel :focus-visible {
+  outline: 2px solid var(--mirror-accent);
+  outline-offset: 4px;
+}
+
+.mirror-mode .mirror-home {
+  display: grid;
+  min-height: max(30rem, calc(100svh - 4rem));
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr auto;
+  grid-template-areas: 'clock weather' 'presence presence' 'rail context';
+  align-content: stretch;
+  align-items: start;
+  column-gap: clamp(1.25rem, 4vw, 5rem);
+  row-gap: clamp(1rem, 3vh, 2.5rem);
+  padding: clamp(0.5rem, 4svh, 3.5rem) var(--mirror-inset) 0;
+}
+
+.mirror-mode
+  :is(
+    .mirror-clock,
+    .mirror-weather,
+    .mirror-presence-zone,
+    .mirror-focus-rail,
+    .mirror-context-peek
+  ) {
+  position: static;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+  transform: none;
+}
+
+.mirror-mode .mirror-clock {
+  grid-area: clock;
+}
+.mirror-mode .mirror-weather {
+  grid-area: weather;
+}
+.mirror-mode .mirror-presence-zone {
+  grid-area: presence;
+}
+.mirror-mode .mirror-focus-rail {
+  grid-area: rail;
+}
+.mirror-mode .mirror-context-peek {
+  grid-area: context;
+}
+
+.mirror-clock p:first-child,
+.ambient-home-clock p:first-child,
+.mirror-weather > span:first-child {
+  color: var(--mirror-silver);
+  font-size: clamp(0.75rem, 1vw, 1rem);
+  font-weight: 620;
+  letter-spacing: 0.26em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.mirror-mode .mirror-clock h1,
+.ambient-home .ambient-home-clock h1 {
+  margin: 0.13em 0 0;
+  color: var(--mirror-white);
+  font-size: clamp(3rem, 13vw, 15rem);
+  font-weight: 550;
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 0.96;
+  letter-spacing: -0.065em;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.mirror-mode .mirror-clock > p:nth-of-type(2),
+.ambient-home .ambient-home-clock p:last-child {
+  margin-top: 0.85em;
+  color: var(--mirror-silver);
+  font-size: clamp(1rem, 1.85vw, 1.65rem);
+  font-weight: 430;
+  line-height: 1.35;
+}
+
+.mirror-mode .mirror-weather {
+  justify-self: end;
+  min-height: 3rem;
+  color: var(--mirror-white);
+  text-align: right;
+}
+
+.mirror-mode .mirror-weather strong,
+.ambient-home .ambient-home-weather strong {
+  margin-top: 0.17em;
+  color: var(--mirror-white);
+  font-size: clamp(2rem, 6vw, 5.5rem);
+  font-weight: 470;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.07em;
+}
+
+.mirror-mode .mirror-weather > span:last-child {
+  max-width: 21ch;
+  margin-left: auto;
+  color: var(--mirror-silver);
+  font-size: clamp(0.875rem, 1.3vw, 1.2rem);
+  line-height: 1.4;
+}
+
+.mirror-mode .mirror-presence-zone {
+  width: min(100%, 30rem);
+  align-self: center;
+  justify-self: center;
+  text-align: center;
+}
+
+.mirror-mode .mirror-presence-button {
+  min-height: 3rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.35rem;
+}
+
+.mirror-mode .mirror-presence-button > span {
+  color: var(--mirror-silver);
+}
+
+.mirror-mode .mirror-focus-rail {
+  justify-content: flex-start;
+  align-self: end;
+  gap: 0.2rem clamp(0.5rem, 1vw, 1rem);
+  width: fit-content;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--mirror-rule);
+  opacity: 1;
+}
+
+.mirror-mode .mirror-context-peek {
+  align-self: end;
+  max-width: 26ch;
+  padding-bottom: 0.5rem;
+  color: var(--mirror-silver);
+  text-align: right;
+}
+
+.mirror-mode
+  .mirror-home-sleep
+  :is(.mirror-focus-rail, .mirror-context-peek, .mirror-presence-zone) {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.mirror-mode .mirror-focus-rail button,
+.ambient-home .ambient-focus-word,
+.ambient-focus-header .ambient-close {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.35rem;
+  color: var(--mirror-silver);
+  font-size: clamp(0.71rem, 1vw, 0.86rem);
+  font-weight: 640;
+  letter-spacing: 0.075em;
+}
+
+.mirror-mode .mirror-focus-rail button:is(:hover, :focus-visible),
+.ambient-home .ambient-focus-word:is(:hover, :focus-visible),
+.ambient-focus-header .ambient-close:is(:hover, :focus-visible) {
+  background: #161616;
+  color: var(--mirror-white);
+}
+
+.ambient-home .ambient-word-nav {
+  opacity: 1;
+}
+.ambient-home .ambient-home-weather button {
+  min-height: 2.75rem;
+}
+
+.mirror-mode .focus-panel {
+  max-width: 64rem;
+  max-height: calc(100svh - 5rem);
+  margin-inline: auto;
+  padding: clamp(0.65rem, 3vw, 2.75rem);
+  background: #000;
+  isolation: isolate;
+  scrollbar-color: #555 #000;
+}
+
+.ambient-focus-header {
+  padding-bottom: clamp(0.8rem, 3vh, 2.4rem);
+  border-bottom: 1px solid var(--mirror-rule);
+  gap: 0.8rem;
+}
+
+.ambient-focus-header > div {
+  min-width: 0;
+}
+.ambient-focus-header h1 {
+  font-size: clamp(2.1rem, 7vw, 5.75rem);
+  font-weight: 540;
+  letter-spacing: -0.052em;
+  overflow-wrap: anywhere;
+}
+
+.ambient-focus-header .ambient-close {
+  padding-inline: 0.75rem;
+  border: 1px solid var(--mirror-rule);
+}
+
+.mirror-mode .ambient-temperature {
+  color: var(--mirror-white);
+  font-weight: 470;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 62rem), (orientation: portrait) {
+  .mirror-mode .mirror-home {
+    min-height: max(30rem, calc(100svh - 3rem));
+    column-gap: clamp(0.6rem, 2vw, 1.5rem);
+    padding-inline: clamp(0rem, 2vw, 1.25rem);
+  }
+  .mirror-mode .mirror-clock h1 {
+    font-size: clamp(2.7rem, 13vw, 9rem);
+  }
+}
+
+@media (max-width: 36rem) {
+  .mirror-mode .mirror-home {
+    grid-template-rows: auto auto minmax(5rem, 1fr) auto auto;
+    grid-template-areas: 'clock clock' 'weather weather' 'presence presence' 'rail rail' 'context context';
+    gap: 1rem;
+  }
+  .mirror-mode .mirror-clock h1 {
+    font-size: clamp(2.7rem, 17vw, 6rem);
+  }
+  .mirror-mode .mirror-weather,
+  .mirror-mode .mirror-context-peek {
+    justify-self: start;
+    text-align: left;
+  }
+  .mirror-mode .mirror-weather > span:last-child {
+    margin-left: 0;
+  }
+  .mirror-mode .mirror-focus-rail {
+    width: 100%;
+  }
+  .mirror-mode .focus-panel {
+    max-height: calc(100svh - 3rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mirror-mode *,
+  .mirror-mode *::before,
+  .mirror-mode *::after,
+  .ambient-home *,
+  .focus-panel * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Briefing provenance stays explicit in both sample and connected states. */
+.mirror-briefing-trigger {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.7rem;
+  padding: 0.3rem 0.25rem;
+  border-bottom: 1px solid var(--mirror-rule);
+  color: var(--mirror-silver);
+  font-size: clamp(0.8rem, 1.3vw, 1rem);
+  line-height: 1.35;
+  text-align: left;
+}
+
+.mirror-briefing-trigger:hover {
+  border-color: var(--mirror-silver);
+  color: var(--mirror-white);
+}
+
+.briefing-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.55rem 1rem;
+}
+
+.briefing-kicker {
+  color: var(--mirror-silver);
+  font-size: 0.78rem;
+  font-weight: 630;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+}
+
+.briefing-source {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 0.25em 0.6em;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  color: var(--mirror-silver);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  text-transform: uppercase;
+}
+
+.briefing-source[data-state='live'] {
+  color: var(--color-green);
+}
+
+.briefing-source[data-state='sample'] {
+  color: var(--color-amber);
+}
+
+.ambient-briefing-lead > p[role='status'] {
+  max-width: 52ch;
+  margin-top: 0.65rem;
+  padding-inline-start: 0.85rem;
+  border-inline-start: 1px solid var(--mirror-rule);
+  color: var(--mirror-silver);
+  font-size: clamp(0.875rem, 1.5vw, 1.1rem);
+  font-weight: 450;
+  line-height: 1.55;
+}
+
+/* The heading receives programmatic focus to announce the view; it isn't a control. */
+.ambient-focus-header h1.briefing-heading[tabindex='-1']:focus-visible {
+  outline: none;
+}

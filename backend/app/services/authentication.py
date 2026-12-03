@@ -222,6 +222,8 @@ def require_owner_permission(
     def dependency(
         principal: AuthenticatedPrincipal = Depends(permission_dependency),
     ) -> AuthenticatedPrincipal:
+        if principal.device_type == "mirror":
+            raise HTTPException(403, "Use a separate owner admin device.")
         if principal.role != "owner":
             identity_store.append_audit_event(
                 event_type="authorization_decision",
