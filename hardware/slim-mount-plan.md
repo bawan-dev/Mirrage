@@ -1,0 +1,20 @@
+# Mirrage slim-mount prototype
+
+**Decision:** No electronics bay behind the glass. Keep the wall unit to display, glass, structure and optional LED strip. Relocate the mini PC, Jabra, lighting controller and power supplies to a ventilated and accessible shelf or cabinet. The shuttered Brio can sit above the frame or on a nearby bracket. Do not buy a camera solely to unlock private data.
+
+## Depth and part decisions (3 December 2026)
+
+| Item | Decision |
+| --- | --- |
+| Spare screen, laptop, webcam | Reuse for the first test. No need to buy dedicated electronics to establish optics, framing or video capture. |
+| UK samples | Order only test coupons first. Compare [Pilkington MirroView variants](https://www.pilkington.com/en-GB/united-kingdom/architectural-and-technical-glass/product-categories/special-applications/pilkington-mirroview) for a clean reflection with the monitor actually off and for readable text at 1 m under real room lighting. |
+| Dell P2725H | Remove from the slim build's buying list. [Dell quotes 50.03 mm without the stand](https://www.dell.com/en-gb/shop/p2725h-monitor/apd/210-bmgc/) before the rest of the stack. Reuse only if already owned and useful for the bench. |
+| ASUS VZ27EHF | First lower-cost **candidate**, not an order recommendation: [manufacturer](https://www.asus.com/uk/displays-desktops/monitors/eye-care/vz27ehf/techspec/) lists 38.5 mm at full case depth, 250 nits, HDMI and 75 × 75 mm VESA. Ignore the 6.5 mm marketing figure for the thinnest edge. 250 nits may not be sufficient behind the glass. UK listings checked were out of stock or back-order. |
+| iiyama TF2438MSC-B2 | Do not buy just because it says open frame: [manufacturer](https://iiyama.com/gb_en/products/prolite-tf2438msc-b2/) lists 47.5 mm and 525 nits through its own touch surface, neither of which proves fit or brightness behind additional mirror glass. Costs more and adds unneeded touch. |
+| 35–45 mm entire wall projection | Not promised. A 38.5 mm display and 6 mm example glass alone total 44.5 mm. A sub-45 mm hard limit calls for a professionally integrated thinner panel (including its controller and port geometry), or a designed wall recess. Do not strip a retail monitor casing or cut into a wall as a shortcut. |
+| First realistic slim test | Treat roughly 55–65 mm total wall projection as a layout allowance, not a validated depth. Measure glass, optical clearance, panel case, side/down-facing cable connectors and bend clearance, carrier, mounting cleat and wall clearance. Validate vent openings and worst-case heat before a fit is approved. |
+| Frame and mounting | Shallow dark-oak trim over independent load-bearing glass retention and display carrier. Let the glazier/fitter settle glass thickness, finished edges, wall fixings and service access. Quote only after real panel measurements and dry fit. |
+| Halo lighting | Warm-white dotless LED and diffuser in a shallow rear edge channel if it fits without breaking wall clearance or optical contrast. Compatible low-voltage supply and optional controller stay remote. Do not combine a standalone kit dimmer and inline smart controller unless the vendor specifies compatibility. If near-flush depth wins, skip the halo rather than adding a spacer for it. |
+| Wiring and ventilation | Test intact display PSU and suitable side/down or correctly oriented low-profile HDMI and power plugs before specifying depth. Route permitted cables in accessible trunking if needed. External electronics stay ventilated; no buried plug-in supplies, unrestricted mains modifications or sealed warm enclosures. Dry room only. |
+
+**Release-to-buy:** pass the glass test, then verify the exact display unit for brightness and power-loss recovery in portrait. Build a simple physical depth mock-up with its cables and wall carrier. Order custom glass and frame last, against the measured stack. See [optical bench](optical-bench.md) and [original priced components](premium-buying-plan.md), which are a cost reference, not the new slim specification.
