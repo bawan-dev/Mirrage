@@ -151,11 +151,13 @@ def _parent_guard() -> None:
 
 
 def _worker() -> int:
-    threading.Thread(target=_parent_guard, daemon=True).start()
     try:
         import cv2
     except ImportError:
         return 2
+
+    # Load OpenCV before blocking on the Windows parent-lifetime pipe.
+    threading.Thread(target=_parent_guard, daemon=True).start()
 
     # Zero is the normal desktop camera, not an IR enumeration or selection.
     # Do not switch across devices silently if this one is disabled or busy.
@@ -164,9 +166,9 @@ def _worker() -> int:
     try:
         if not capture.isOpened():
             return 3
-        capture.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        capture.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-        capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        # Keep the driver's negotiated format. Some DirectShow webcams open
+        # successfully but stall their first read after a redundant set().
+        # Face analysis and IPC are downscaled and bounded below instead.
         cascade = cv2.CascadeClassifier(
             os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
         )
