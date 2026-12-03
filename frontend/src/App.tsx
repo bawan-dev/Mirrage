@@ -548,7 +548,9 @@ export default function App() {
   const [mirrorDeviceSetup, setMirrorDeviceSetup] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const localInputRef = useRef<LocalVoiceInput | null>(null);
-  const [localMicWantsOn, setLocalMicWantsOn] = useState(localVoiceEnabled);
+  const [localMicWantsOn, setLocalMicWantsOn] = useState(
+    localVoiceEnabled && import.meta.env.VITE_MIRRAGE_CORE !== 'true',
+  );
   const [localMicStatus, setLocalMicStatus] = useState<
     'starting' | 'gesture' | 'ready' | 'error'
   >('starting');

@@ -1,6 +1,6 @@
 # Mirrage premium product brief
 
-**Decision:** Treat £1,000 as a candidate retail price for the finished physical product, not a price for the application alone. Start with one camera-free, plug-in mirror for a dry dressing room or entryway, one size and one finish. Hardware, delivery, support and proof of weekly use have to earn the price.
+**Decision:** Treat £1,000 as a candidate retail price for the finished physical product, not a price for the application alone. Design one plug-in mirror for a dry dressing room or entryway, one size and one finish. The new Jarvis direction is camera-capable, but the early software and glass bench can be tested with all sensing off. Hardware, delivery, support and proof of weekly use have to earn the price.
 
 ## What the customer is buying
 
@@ -8,10 +8,12 @@
 
 - **Object:** neutral reflection, display that disappears when off, robust frame with a flush fit, serviceable electronics, concealed but serviceable cable routing, and an independently assessed mount.
 - **Experience:** a minimal clock, then one meaningful briefing. Personal calendar and context stay behind an authenticated session. Guest view hides them; returning home or locking never exposes a personal detail.
-- **Trust:** no camera in the first unit. If a mic ships, provide a tested physical disconnect and visible mic state. Software mute and a physical disconnect are different promises. Document exactly what stays on the device, what leaves and why.
+- **Trust:** any production camera must be opt-in and process locally by default, with a visible sensing indicator and accessible physical shutter. The mirror must still be usable with the camera off. If a mic ships, provide a tested physical disconnect and visible mic state. Software mute and a physical disconnect are different promises. Document exactly what stays on the device, what leaves and why.
 - **Ownership:** clear mounting instructions, supported repair or replacement path, tracked collection for heavy returns, and a funded, published security-update commitment before sales.
 
 See [physical build](../hardware/physical-build.md), [mirror glass](../hardware/mirror-glass.md), [thermal design](../hardware/thermal-design.md) and [deployment](deployment.md) for the existing engineering notes. The premium prototype is software; these physical targets remain unverified.
+
+The [Jarvis architecture audit](jarvis-architecture-audit.md) tracks the native perception, consent and independent household gates. The camera-capable direction is not proof of a working native infrared sensor or a retail-ready biometric system.
 
 ## What makes £1,000 plausible
 
