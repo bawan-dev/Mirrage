@@ -59,7 +59,6 @@ _JOB = re.compile(
     re.I,
 )
 _EXTRACTORS = (
-    ("name", re.compile(rf"(?:my name is|call me) ({_WORD}(?: {_WORD}){{0,3}})", re.I)),
     ("work", re.compile(rf"i work as (?:an? )?({_WORD}(?: {_WORD}){{0,5}})", re.I)),
     (
         "routine",

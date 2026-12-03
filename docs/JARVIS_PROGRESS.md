@@ -1,0 +1,29 @@
+# Jarvis progress
+
+Baseline: `jarvis-core` at `b422138`, clean before implementation.
+
+## Confirmed findings
+
+- Unmatched visual and identity requests can reach text-only Ollama. Local tests reproduced invented sight and the assistant name as a user identity answer. The original voice transcripts are unknown.
+- Core's phrase matcher misses ordinary visual wording. Its count operation counts faces only. Object lookup sends a centre crop (two-thirds of the shorter dimension, at most 384 px square) to Moondream with a fixed main-object prompt and reduces its answer to an allow-listed label. Real pillow recognition and finger counting remain unverified.
+- Core can accept an expired inference image when a newer frame arrives during inference. A blank fixture returned `unknown object`; missing and stale input returned HTTP 409.
+- Household recall misses transcription variants and uses an optional name fact instead of the verified profile name. An unlocked spoken introduction can overwrite that fact without changing the account identity.
+- Browser PCM and Vosk handle speech. The native PCM worker is disconnected. This checkout lacked the Vosk package and weights during the previous investigation. Speech accuracy remains unverified.
+- Previous checks passed 9 frontend and 34 backend tests, with mocks in parts of the pipeline. No hardware was activated. Public image fixture downloads returned HTTP 403.
+
+## Completed baseline milestone
+
+- `backend/app/services/evidence_policy.py` holds the temporary request and reply guards for text conversation. `local_assistant.py`, `services/assistant.py` and `ai/runtime.py` apply them at the guest, regular and streaming boundaries. This catches tested visual and identity requests before provider dispatch and filters common unsupported generated claims. It uses lexical rules and cannot guarantee coverage of paraphrases or arbitrary prose.
+- `local_household.py` no longer extracts a name as an automatic fact. `App.tsx` displays only the verified household display name for supported name questions, keeps it off the room speaker, and only submits typed turns for automatic household observations. Legacy name facts remain stored for review and are excluded from assistant recall. `householdRecall.ts` handles common punctuation and spacing variants.
+- `core_sight.py` validates the timestamp of the exact sample passed to inference at request and completion. A newer frame cannot extend the older sample’s life. This timestamp is the Core receipt time. Hardware capture timestamps and observation IDs still need to be introduced.
+- Added regressions in `test_evidence_policy.py`, `test_core_sight.py`, `test_local_household.py` and `household-recall.test.mjs`. The isolated household tests verify that fabricated and revoked session tokens receive 401 and unverified profile access receives 403. This does not diagnose a live startup 401 without its endpoint and response detail.
+- The full backend run passed 299 tests with 1 skip before adding three direct generated-reply assertions. The final targeted backend run passed 56 tests. The full frontend Node run passed 28 tests. TypeScript, Ruff on the affected Python files, and the Git whitespace check passed. All tests ran without activating sensors.
+- `Test-Mirrage-Speech.ps1` synthesizes eight labelled WAV fixtures to a new temporary directory, feeds 100 ms PCM blocks to this checkout's production `LocalVoice` recognizer, and prints transcripts. Run it with `-ModelsDirectory` pointing to locally installed speech assets. This run used Microsoft Hazel Desktop, Vosk 0.3.45 and the Alpha Cephei small English model 0.15. The package metadata and model README match the local installer. The assets reside under the older checkout’s `models` directory, which is the current Core launcher's dependency fallback. No application or launcher code from that checkout ran.
+- Fixture results: 5/7 captured phrases matched after ignoring punctuation and case. The four original questions and “What about now?” matched. Two attempts containing “Bawan” produced “bill when” and “but when”. The single wake-plus-command case produced no event. This measures synthetic input into Vosk, not browser audio capture, microphone accuracy, natural conversation, or follow-up grounding.
+
+## Next implementation task
+
+1. Define a backend capability request and evidence result contract with explicit unsupported and ambiguous outcomes. Select capabilities semantically from a constrained schema. Validate the plan independently of the selector. Keep access checks and side effects deterministic. Use it for the Core command entry point and render evidence-dependent answers from typed results. Route unknown and multi-capability requests through that single boundary. Replace the temporary lexical guards once the new path is verified.
+2. Audit the legacy explicit memory write routes, generated memory and action claims, and audience restrictions. Pass authorised records and confirmed execution receipts to the reply builder. Require user confirmation before promoting uncertain voice input to durable memory. A live startup 401 needs the failing endpoint and session state captured without tokens.
+3. Add full-frame VQA with the actual question, capture IDs and timestamps, model and inference metadata, and an explicit uncertainty result. Benchmark independently of dispatch before adding regions of interest or finger counting. Use appropriately sourced photographs for position, occlusion and hand counts. These comparisons remain outstanding.
+4. Extend the speech bench with multiple synthetic voices and independently sourced speech, separate wake and command sequences, and recognised-text-to-reply checks. Evaluate alternatives locally if the accuracy remains inadequate. The original live transcripts and pillow failure stage remain unknown.

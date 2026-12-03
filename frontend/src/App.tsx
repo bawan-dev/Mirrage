@@ -2306,6 +2306,24 @@ export default function App() {
           return;
         }
         const key = requestedFact(utterance);
+        if (key === 'name') {
+          const verifiedName =
+            personalMirror &&
+            !mirrorLockedRef.current &&
+            householdProfile?.user_id === identityPrincipal?.user_id
+              ? householdProfile?.display_name
+              : undefined;
+          const unknown = 'I don’t know your name without a verified profile.';
+          showAmbientFeedback(
+            verifiedName ? `Name on your profile: ${verifiedName}` : unknown,
+          );
+          if (source === 'voice')
+            speakText(
+              verifiedName ? 'Your profile name is on screen.' : unknown,
+              true,
+            );
+          return;
+        }
         if (key) {
           if (!personalMirror || mirrorLockedRef.current) {
             const line =
@@ -2315,7 +2333,8 @@ export default function App() {
           } else {
             const facts =
               householdProfile?.facts.filter(
-                (fact) => key === '*' || fact.key === key,
+                (fact) =>
+                  fact.key !== 'name' && (key === '*' || fact.key === key),
               ) ?? [];
             const line = facts.length
               ? facts
@@ -2336,6 +2355,7 @@ export default function App() {
           return;
         }
         if (
+          source === 'typed' &&
           personalMirror &&
           !mirrorLockedRef.current &&
           householdProfile?.enabled

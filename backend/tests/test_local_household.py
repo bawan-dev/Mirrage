@@ -64,7 +64,7 @@ def test_owner_review_scope_and_restart_persistence(bench):
             f"{PREFIX}/observe", headers=owner_headers, json={"text": "My name is Ada"}
         ).json()
         assert no_consent["facts"] == []
-        for headers, name in [(owner_headers, "Ada"), (member_headers, "Beatrix")]:
+        for headers, age in [(owner_headers, "32"), (member_headers, "42")]:
             consent = c.post(
                 f"{PREFIX}/consent", headers=headers, json={"enabled": True}
             )
@@ -72,21 +72,21 @@ def test_owner_review_scope_and_restart_persistence(bench):
             result = c.post(
                 f"{PREFIX}/observe",
                 headers=headers,
-                json={"text": f"My name is {name}"},
+                json={"text": f"I am {age} years old"},
             ).json()
             assert [(item["key"], item["value"]) for item in result["facts"]] == [
-                ("name", name)
+                ("age", age)
             ]
     with client() as c:
         restored = c.post(f"{PREFIX}/profile", headers=member_headers).json()
         assert restored["user_id"] == member.public_id
-        assert restored["facts"][0]["value"] == "Beatrix"
+        assert restored["facts"][0]["value"] == "42"
         assert c.post(f"{PREFIX}/overview", headers=member_headers).status_code == 403
         result = c.post(f"{PREFIX}/overview", headers=owner_headers).json()
         found = {
             item["user_id"]: item["facts"][0]["value"] for item in result["profiles"]
         }
-        assert found == {owner.public_id: "Ada", member.public_id: "Beatrix"}
+        assert found == {owner.public_id: "32", member.public_id: "42"}
         assert result["activity"][0]["action"] == "owner_review"
         assert set(result["activity"][0]) == {
             "action",
@@ -179,13 +179,31 @@ def test_reject_ambiguous_third_party_and_credential_shaped_turns(text):
     assert extract_fact(text) is None
 
 
-def test_clean_routine_name_and_age():
+def test_clean_routine_and_age():
     assert extract_fact("Mirrage, I exercise every morning.") == (
         "routine",
         "exercise every morning",
     )
     assert extract_fact("I’m 32 years old.") == ("age", "32")
-    assert extract_fact("My name is Alice O’Neill.") == ("name", "Alice O'Neill")
+    assert extract_fact("My name is Alice O’Neill.") is None
+
+
+def test_spoken_name_cannot_overwrite_legacy_fact_or_identity(bench):
+    owner, _, headers = enroll("Fixture owner", "owner")
+    with client() as c:
+        assert c.post(
+            f"{PREFIX}/consent", headers=headers, json={"enabled": True}
+        ).is_success
+        with sqlite3.connect(bench / "household.sqlite3") as db:
+            db.execute(
+                "INSERT INTO facts VALUES (?, 'name', 'Legacy alias', 'fixture')",
+                (owner.public_id,),
+            )
+        for text in ("My name is Bow", "Call me Bow"):
+            result = c.post(f"{PREFIX}/observe", headers=headers, json={"text": text})
+            assert result.status_code == 200
+            assert result.json()["display_name"] == "Fixture owner"
+            assert result.json()["facts"][0]["value"] == "Legacy alias"
 
 
 @pytest.mark.parametrize(

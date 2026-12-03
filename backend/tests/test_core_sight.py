@@ -137,3 +137,42 @@ def test_failed_adapter_isolated_from_core_and_never_invents_view(tmp_path):
         await sight.change(False)
 
     asyncio.run(run())
+
+
+def test_new_frame_cannot_make_expired_inference_fresh(tmp_path):
+    async def run():
+        now = 0.0
+        received = asyncio.Event()
+        release = asyncio.Event()
+        frames = asyncio.Queue()
+
+        async def source():
+            while True:
+                yield await frames.get()
+
+        async def label(encoded):
+            received.set()
+            await release.wait()
+            return "pillow"
+
+        sight = Sight(tmp_path, source, label, clock=lambda: now)
+        await sight.change(True)
+        try:
+            await frames.put(Sample())
+            await asyncio.sleep(0)
+            task = asyncio.create_task(sight.look())
+            await received.wait()
+            now = 5.0
+            await frames.put(Sample(visible_faces=1))
+            await asyncio.sleep(0)
+            assert sight.status()["visible_faces"] == 1
+            release.set()
+            with pytest.raises(HTTPException) as error:
+                await task
+            assert error.value.status_code == 409
+            assert sight.recall() is None
+            assert await sight.look() == "pillow"
+        finally:
+            await sight.stop()
+
+    asyncio.run(run())

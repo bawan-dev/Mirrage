@@ -14,6 +14,7 @@ from typing import Literal, Protocol
 from fastapi import HTTPException
 
 SightState = Literal["off", "starting", "ready", "unavailable"]
+_FRAME_MAX_AGE = 4.0
 
 
 class Frame(Protocol):
@@ -134,7 +135,7 @@ class Sight:
             return self.status()
 
     def _fresh(self) -> Frame | None:
-        if self._latest and self._clock() - self._latest[0] <= 4:
+        if self._latest and self._clock() - self._latest[0] <= _FRAME_MAX_AGE:
             return self._latest[1]
         return None
 
@@ -158,9 +159,10 @@ class Sight:
         return None
 
     async def look(self) -> str:
-        frame = self._fresh()
-        if not frame:
+        sample = self._latest
+        if sample is None or self._clock() - sample[0] > _FRAME_MAX_AGE:
             raise HTTPException(409, "No fresh camera view.")
+        received_at, frame = sample
         if self._inference is not None:
             raise HTTPException(429, "Mirrage is already looking.")
         generation = self._generation
@@ -169,7 +171,11 @@ class Sight:
         self._inference = task
         try:
             label = await task
-            if generation != self._generation or self._fresh() is None:
+            if (
+                generation != self._generation
+                or self._latest is None
+                or self._clock() - received_at > _FRAME_MAX_AGE
+            ):
                 raise HTTPException(409, "No fresh camera view.")
             if label != "unknown object":
                 self._last_label = (self._clock(), label)
