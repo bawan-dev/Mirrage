@@ -106,12 +106,24 @@ test('unconnected local news reports it rather than inventing headlines', () => 
 
 test('route spoken location changes and private unlock explicitly', () => {
   assert.deepEqual(interpretAmbientCommand('Mirrage, changed my location'), {
-    kind: 'location', city: '',
+    kind: 'location',
+    city: '',
   });
-  assert.deepEqual(interpretAmbientCommand('Change my weather location to London.'), {
-    kind: 'location', city: 'London',
+  assert.deepEqual(
+    interpretAmbientCommand('Change my weather location to London.'),
+    {
+      kind: 'location',
+      city: 'London',
+    },
+  );
+  assert.deepEqual(interpretAmbientCommand('Mirrage, unlock'), {
+    kind: 'unlock',
   });
-  assert.deepEqual(interpretAmbientCommand('Mirrage, unlock'), { kind: 'unlock' });
-  assert.deepEqual(interpretAmbientCommand('Mirrage, lock the mirror'), { kind: 'lock' });
-  assert.equal(interpretAmbientCommand('can you change my postcode').kind, 'unrecognized');
+  assert.deepEqual(interpretAmbientCommand('Mirrage, lock the mirror'), {
+    kind: 'lock',
+  });
+  assert.equal(
+    interpretAmbientCommand('can you change my postcode').kind,
+    'unrecognized',
+  );
 });

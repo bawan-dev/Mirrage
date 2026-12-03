@@ -35,7 +35,10 @@ export default function PhoneApproval() {
       <h2>Approve your mirror</h2>
       <p>Copy the short code shown on your own mirror.</p>
       <form onSubmit={approve} className="mt-4 grid gap-3">
-        <label htmlFor="mirrage-mirror-code" className="text-sm font-semibold text-white">
+        <label
+          htmlFor="mirrage-mirror-code"
+          className="text-sm font-semibold text-white"
+        >
           Mirror code (12 characters)
         </label>
         <input
