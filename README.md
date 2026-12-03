@@ -32,6 +32,26 @@ approval, and audit controls.
 This does not mean Mirrage recognizes who is speaking. Voice, face, UWB, phone
 proximity, vehicle, and wearable identity evidence remain future work.
 
+## Premium prototype branch
+
+The premium prototype adds a true-black mirror surface, a Good Morning
+briefing, explicit guest and demo states, and a display lock for an active
+personal session. Demo weather and details are samples, not live data.
+The lock protects the display; it is not a hardware microphone switch.
+This prototype does not add mirror-side sign-in or device pairing.
+
+To preview the fictional mirror locally, from the repository root in PowerShell:
+
+    cd frontend
+    npm ci
+    $env:VITE_MIRROR_MODE = 'true'
+    $env:VITE_MIRRAGE_DEMO_MODE = 'true'
+    node node_modules/vite/bin/vite.js --host 127.0.0.1
+
+The [premium product brief](docs/premium-product.md) defines the £1,000 target,
+physical prototype checks, and what still needs buyer and supplier evidence.
+
+
 ## Product Direction
 
 The long-term version is not a cluttered dashboard. The goal is an assistant that stays quiet until it is needed:

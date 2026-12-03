@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import PremiumPrivacy from './components/PremiumPrivacy';
+
 import {
   activateSmartHomeScene,
   answerRelationship,
@@ -488,6 +490,9 @@ export default function App() {
   const [activeView, setActiveView] = useState<FocusView>(() =>
     getInitialFocusView(),
   );
+  const briefingOpener = useRef<HTMLElement | null>(null);
+  const mirrorLockedRef = useRef(false);
+  const [mirrorLocked, setMirrorLocked] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const wakeRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const handledWakeSequenceRef = useRef<number | null>(null);
@@ -535,6 +540,9 @@ export default function App() {
     useState<SmartHomeEntitiesResponse | null>(null);
   const [identityPrincipal, setIdentityPrincipal] =
     useState<IdentityPrincipal | null>(null);
+  const personalMirror =
+    !mirrorLocked && Boolean(identityPrincipal?.human_session_active);
+  const privateFocusAllowed = !isMirrorMode || isDemoMode || personalMirror;
   const [identityUsers, setIdentityUsers] = useState<IdentityUser[]>([]);
   const [trustedDevices, setTrustedDevices] = useState<TrustedDevice[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<Approval[]>([]);
@@ -850,11 +858,13 @@ export default function App() {
   useEffect(() => {
     if (
       isMirrorMode &&
-      ['identity', 'profile', 'agents'].includes(activeView)
+      (['identity', 'profile', 'agents'].includes(activeView) ||
+        (!privateFocusAllowed &&
+          !['home', 'weather', 'context'].includes(activeView)))
     ) {
       setActiveView('home');
     }
-  }, [activeView, isMirrorMode]);
+  }, [activeView, isMirrorMode, privateFocusAllowed]);
 
   useEffect(() => {
     if (!isMirrorMode) {
@@ -926,6 +936,8 @@ export default function App() {
   useEffect(() => {
     const SpeechRecognition = getSpeechRecognitionConstructor();
     if (
+      isDemoMode ||
+      !privateFocusAllowed ||
       !wakeWordConfig.browserListenerEnabled ||
       !SpeechRecognition ||
       !presenceSettings?.wake_word_enabled
@@ -982,8 +994,9 @@ export default function App() {
     recognition.onend = () => {
       wakeRecognitionRef.current = null;
 
-      if (shouldRestart) {
+      if (shouldRestart && !mirrorLockedRef.current) {
         window.setTimeout(() => {
+          if (!shouldRestart || mirrorLockedRef.current) return;
           try {
             recognition.start();
             wakeRecognitionRef.current = recognition;
@@ -1007,7 +1020,12 @@ export default function App() {
       recognition.abort();
       wakeRecognitionRef.current = null;
     };
-  }, [presenceSettings?.wake_phrase, presenceSettings?.wake_word_enabled]);
+  }, [
+    isDemoMode,
+    presenceSettings?.wake_phrase,
+    presenceSettings?.wake_word_enabled,
+    privateFocusAllowed,
+  ]);
 
   useEffect(() => {
     if (
@@ -1677,7 +1695,7 @@ export default function App() {
   function performUiAction(action: AssistantUiAction) {
     registerMirrorActivity();
 
-    if (action.type === 'open_focus_view') {
+    if (action.type === 'open_focus_view' && !mirrorLockedRef.current) {
       setActiveView(action.target);
     }
   }
@@ -1949,6 +1967,7 @@ export default function App() {
   }
 
   function speakText(text: string): boolean {
+    if (mirrorLockedRef.current) return false;
     if (!ttsSupportedRef.current || ttsMutedRef.current || !text.trim()) {
       settlePresenceAfterSpeech();
       return false;
@@ -2040,7 +2059,12 @@ export default function App() {
   async function startVoiceCapture() {
     registerMirrorActivity();
 
-    if (assistantBusy || voiceListening) {
+    if (
+      !privateFocusAllowed ||
+      mirrorLockedRef.current ||
+      assistantBusy ||
+      voiceListening
+    ) {
       return;
     }
 
@@ -2056,6 +2080,7 @@ export default function App() {
 
     try {
       await requestMicrophoneAccess();
+      if (mirrorLockedRef.current) return;
 
       let capturedTranscript = '';
       const recognition = new SpeechRecognition();
@@ -2064,6 +2089,7 @@ export default function App() {
       recognition.lang = 'en-GB';
 
       recognition.onresult = (event) => {
+        if (mirrorLockedRef.current) return;
         const finalParts: string[] = [];
         const interimParts: string[] = [];
 
@@ -2102,6 +2128,7 @@ export default function App() {
         recognitionRef.current = null;
         setVoiceInterimTranscript('');
 
+        if (mirrorLockedRef.current) return;
         if (capturedTranscript) {
           void reportPresenceTransition({
             state: 'processing',
@@ -2152,6 +2179,7 @@ export default function App() {
 
   useEffect(() => {
     if (
+      !privateFocusAllowed ||
       pendingWakeSequence === null ||
       handledWakeSequenceRef.current === pendingWakeSequence ||
       !voiceSupported ||
@@ -2168,11 +2196,31 @@ export default function App() {
     // startVoiceCapture intentionally stays outside this dependency list so a
     // wake event is handled once per backend sequence, not once per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assistantBusy, pendingWakeSequence, voiceListening, voiceSupported]);
+  }, [
+    assistantBusy,
+    pendingWakeSequence,
+    voiceListening,
+    voiceSupported,
+    privateFocusAllowed,
+  ]);
+
+  useEffect(() => {
+    if (activeView !== 'home' || !briefingOpener.current) return;
+    briefingOpener.current.focus();
+    briefingOpener.current = null;
+  }, [activeView]);
 
   function openFocus(view: Exclude<FocusView, 'home'>) {
+    if (!privateFocusAllowed && !['weather', 'context'].includes(view)) return;
+    if (view === 'context') {
+      briefingOpener.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
     registerMirrorActivity();
     setActiveView(view);
+    if (view === 'context' && !isDemoMode) void refreshContext();
   }
 
   function closeFocus() {
@@ -2518,6 +2566,34 @@ export default function App() {
     });
   }
 
+  function lockMirror() {
+    mirrorLockedRef.current = true;
+    setMirrorLocked(true);
+    setActiveView('home');
+    speechRequestRef.current += 1;
+    window.speechSynthesis?.cancel();
+    recognitionRef.current?.abort();
+    wakeRecognitionRef.current?.abort();
+    setVoiceListening(false);
+    setTtsSpeaking(false);
+    setPendingWakeSequence(null);
+    setDraft('');
+    setVoiceTranscript('');
+    setVoiceInterimTranscript('');
+    setAssistantMessages([]);
+    setDailyContext(null);
+    setCalendarToday(null);
+    setCalendarUpcoming(null);
+    setProactiveSummary(null);
+    const revocation = endHumanSession();
+    setHumanSessionToken(null);
+    setIdentityPrincipal(null);
+    setIdentitySessionVersion((current) => current + 1);
+    void revocation.catch(() => {
+      // The local mirror remains in Guest even when remote revocation fails.
+    });
+  }
+
   async function handleProfileUpdate(update: PersonalizationProfileUpdate) {
     if (isDemoMode) {
       setProfile((current) => (current ? { ...current, ...update } : current));
@@ -2717,6 +2793,7 @@ export default function App() {
             : 'pointer-events-none -translate-y-4 opacity-0 blur-sm'
         }`}
         aria-hidden={activeView !== 'home'}
+        inert={activeView !== 'home'}
       >
         {isMirrorMode ? (
           <MirrorHomeState
@@ -2726,14 +2803,29 @@ export default function App() {
             currentTime={currentTime}
             inactivityLevel={mirrorInactivityLevel}
             identityName={
-              identityPrincipal?.human_session_active
-                ? identityPrincipal.display_name
-                : null
+              personalMirror ? (identityPrincipal?.display_name ?? null) : null
             }
             onOpen={openFocus}
-            proactiveNudge={proactiveNudge}
-            proactiveSummary={proactiveSummary}
-            voiceLabel={voiceLabel}
+            privacy={
+              <PremiumPrivacy
+                mode={
+                  isDemoMode ? 'demo' : personalMirror ? 'personal' : 'guest'
+                }
+                onLock={personalMirror ? lockMirror : undefined}
+              />
+            }
+            privateFocusAllowed={privateFocusAllowed}
+            proactiveNudge={privateFocusAllowed ? proactiveNudge : ''}
+            proactiveSummary={privateFocusAllowed ? proactiveSummary : null}
+            voiceLabel={
+              !privateFocusAllowed
+                ? 'Personal session required'
+                : !isDemoMode &&
+                    presenceSettings?.wake_word_enabled &&
+                    wakeEngineStatus?.running
+                  ? voiceLabel
+                  : 'Open assistant'
+            }
             weather={weather}
             weatherSummary={weatherSummary}
           />
@@ -2773,7 +2865,7 @@ export default function App() {
           />
         )}
 
-        {activeView === 'assistant' && (
+        {activeView === 'assistant' && privateFocusAllowed && (
           <AssistantFocus
             assistantOrbState={assistantOrbState}
             assistantBusy={assistantBusy}
@@ -2809,7 +2901,7 @@ export default function App() {
           />
         )}
 
-        {activeView === 'media' && (
+        {activeView === 'media' && privateFocusAllowed && (
           <MediaFocus
             loginUrl={getSpotifyLoginUrl()}
             onClose={closeFocus}
@@ -2821,7 +2913,7 @@ export default function App() {
           />
         )}
 
-        {activeView === 'calendar' && (
+        {activeView === 'calendar' && privateFocusAllowed && (
           <CalendarFocus
             calendarState={calendarState}
             calendarStatus={calendarStatus}
@@ -2839,11 +2931,12 @@ export default function App() {
             contextState={contextState}
             onClose={closeFocus}
             onRefresh={() => void refreshContext()}
-            proactiveSummary={proactiveSummary}
+            sample={isDemoMode}
+            privateSourcesAllowed={privateFocusAllowed}
           />
         )}
 
-        {activeView === 'smart-home' && (
+        {activeView === 'smart-home' && privateFocusAllowed && (
           <SmartHomeFocus
             entities={smartHomeEntities}
             onClose={closeFocus}
@@ -3091,6 +3184,8 @@ interface MirrorHomeStateProps {
   inactivityLevel: MirrorInactivityLevel;
   identityName: string | null;
   onOpen: (view: Exclude<FocusView, 'home'>) => void;
+  privacy: ReactNode;
+  privateFocusAllowed: boolean;
   proactiveNudge: string;
   proactiveSummary: ProactiveSummary | null;
   voiceLabel: string;
@@ -3106,6 +3201,8 @@ function MirrorHomeState({
   inactivityLevel,
   identityName,
   onOpen,
+  privacy,
+  privateFocusAllowed,
   proactiveNudge,
   proactiveSummary,
   voiceLabel,
@@ -3128,6 +3225,15 @@ function MirrorHomeState({
         </p>
         <h1>{currentTime}</h1>
         <p>{currentDate}</p>
+        <button
+          type="button"
+          className="mirror-briefing-trigger"
+          onClick={() => onOpen('context')}
+        >
+          <span>Good Morning</span>
+          <span aria-hidden="true">→</span>
+        </button>
+        {privacy}
       </div>
 
       <button
@@ -3148,6 +3254,7 @@ function MirrorHomeState({
           className={`mirror-presence-button mirror-presence-${assistantOrbState}`}
           onClick={() => onOpen('assistant')}
           aria-label="Open assistant focus"
+          disabled={!privateFocusAllowed}
         >
           <span>Mirrage</span>
           <strong>{assistantStatus}</strong>
@@ -3156,22 +3263,38 @@ function MirrorHomeState({
       </div>
 
       <nav className="mirror-focus-rail" aria-label="Mirror focus views">
-        <button type="button" onClick={() => onOpen('assistant')}>
+        <button
+          type="button"
+          disabled={!privateFocusAllowed}
+          onClick={() => onOpen('assistant')}
+        >
           Assistant
         </button>
         <button type="button" onClick={() => onOpen('weather')}>
           Weather
         </button>
         <button type="button" onClick={() => onOpen('context')}>
-          Context
+          Briefing
         </button>
-        <button type="button" onClick={() => onOpen('calendar')}>
+        <button
+          type="button"
+          disabled={!privateFocusAllowed}
+          onClick={() => onOpen('calendar')}
+        >
           Calendar
         </button>
-        <button type="button" onClick={() => onOpen('media')}>
+        <button
+          type="button"
+          disabled={!privateFocusAllowed}
+          onClick={() => onOpen('media')}
+        >
           Media
         </button>
-        <button type="button" onClick={() => onOpen('smart-home')}>
+        <button
+          type="button"
+          disabled={!privateFocusAllowed}
+          onClick={() => onOpen('smart-home')}
+        >
           Home
         </button>
       </nav>
@@ -3252,12 +3375,38 @@ function WeatherFocus({ backendState, onClose, weather }: WeatherFocusProps) {
   );
 }
 
+type BriefingSource =
+  | 'live'
+  | 'sample'
+  | 'private'
+  | 'missing'
+  | 'local'
+  | 'reported';
+
+const briefingSourceLabels: Record<BriefingSource, string> = {
+  live: 'Live',
+  sample: 'Sample',
+  private: 'Hidden',
+  missing: 'Unavailable',
+  local: 'On device',
+  reported: 'Last report',
+};
+
+function BriefingSourceBadge({ source }: { source: BriefingSource }) {
+  return (
+    <span className="briefing-source" data-state={source}>
+      {briefingSourceLabels[source]}
+    </span>
+  );
+}
+
 interface ContextFocusProps {
   context: DailyContext | null;
   contextState: ContextUiState;
   onClose: () => void;
   onRefresh: () => void;
-  proactiveSummary: ProactiveSummary | null;
+  sample: boolean;
+  privateSourcesAllowed: boolean;
 }
 
 function ContextFocus({
@@ -3265,27 +3414,156 @@ function ContextFocus({
   contextState,
   onClose,
   onRefresh,
-  proactiveSummary,
+  sample,
+  privateSourcesAllowed,
 }: ContextFocusProps) {
-  const suggestions = context?.suggested_focus ?? [];
-  const goals = context?.memory.goals ?? [];
-  const routines = context?.memory.routines ?? [];
-  const preferences = context?.memory.preferences ?? [];
-  const todayEvents = context?.calendar.today_events ?? [];
-  const firstSuggestion = suggestions[0];
-  const memorySummary =
-    goals[0]?.value ??
-    routines[0]?.value ??
-    preferences[0]?.value ??
-    'Nothing important to remember.';
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+
+  // A failed refresh must never present old data as a current briefing.
+  const current = contextState.error || contextState.isLoading ? null : context;
+  const weather = current?.weather;
+  const calendar = current?.calendar;
+  const memory = current?.memory;
+  const calendarHidden =
+    !privateSourcesAllowed || calendar?.status === 'not_authorized';
+  const memoryHidden =
+    !privateSourcesAllowed || memory?.status === 'not_authorized';
+  const weatherReady =
+    (weather?.status === 'online' || (sample && weather?.status === 'ready')) &&
+    weather.temperature_c !== null;
+  const calendarReady =
+    !calendarHidden && calendar?.status === 'ready' && calendar.authenticated;
+  const todayEvents = calendarReady ? calendar.today_events : [];
+  const memoryReady =
+    !memoryHidden && (memory?.status === 'ready' || memory?.status === 'empty');
+  const suggestion = current?.suggested_focus.find(
+    (item) =>
+      (item.source === 'calendar' && todayEvents.length > 0) ||
+      (item.source === 'memory' && memoryReady),
+  );
+  const date = current?.date ? new Date(current.date + 'T12:00:00') : null;
+  const briefingDate =
+    date && Number.isFinite(date.getTime())
+      ? new Intl.DateTimeFormat(undefined, { dateStyle: 'full' }).format(date)
+      : null;
 
   return (
     <div className={focusPanelClass}>
-      <FocusHeader
-        eyebrow="Daily Briefing"
-        onClose={onClose}
-        title={context ? 'Daily briefing' : 'Context unavailable'}
-      />
+      <header className="ambient-focus-header">
+        <div>
+          <p className={labelClass}>Daily briefing</p>
+          <h1 ref={heading} tabIndex={-1} className="briefing-heading">
+            Good Morning
+          </h1>
+        </div>
+        <button type="button" onClick={onClose} className="ambient-close">
+          Back to mirror
+        </button>
+      </header>
+
+      <section className="ambient-briefing" aria-label="Daily briefing">
+        <div className="ambient-briefing-lead">
+          <span className="briefing-kicker">
+            {briefingDate ?? 'At a glance'}
+          </span>
+          <p role="status">
+            {sample
+              ? 'You’re viewing a fictional briefing. No personal data is connected.'
+              : contextState.error
+                ? 'The briefing is unavailable right now. Try refreshing.'
+                : contextState.isLoading
+                  ? 'Checking your briefing…'
+                  : 'The day ahead, in one glance.'}
+          </p>
+        </div>
+
+        <dl className="ambient-briefing-list">
+          <div>
+            <dt>
+              Weather{' '}
+              <BriefingSourceBadge
+                source={
+                  weatherReady ? (sample ? 'sample' : 'reported') : 'missing'
+                }
+              />
+            </dt>
+            <dd>
+              {weatherReady
+                ? weather.summary
+                : 'No weather report is available.'}
+            </dd>
+          </div>
+          <div>
+            <dt>
+              Schedule{' '}
+              <BriefingSourceBadge
+                source={
+                  calendarHidden
+                    ? 'private'
+                    : calendarReady
+                      ? sample
+                        ? 'sample'
+                        : 'live'
+                      : 'missing'
+                }
+              />
+            </dt>
+            <dd>
+              {calendarHidden
+                ? 'Calendar details are hidden.'
+                : calendarReady
+                  ? todayEvents.length > 0
+                    ? calendar.message
+                    : 'No events were returned for today.'
+                  : calendar?.status === 'not_configured' ||
+                      calendar?.status === 'not_authenticated'
+                    ? 'Calendar is not connected.'
+                    : 'Today’s schedule could not be checked.'}
+            </dd>
+          </div>
+          <div>
+            <dt>
+              Suggested focus{' '}
+              <BriefingSourceBadge
+                source={
+                  suggestion
+                    ? sample
+                      ? 'sample'
+                      : suggestion.source === 'memory'
+                        ? 'local'
+                        : 'live'
+                    : memoryHidden && calendarHidden
+                      ? 'private'
+                      : 'missing'
+                }
+              />
+            </dt>
+            <dd>
+              {suggestion ? (
+                <>
+                  <strong>{suggestion.title}</strong>
+                  <br />
+                  {suggestion.reason}
+                </>
+              ) : (
+                'No personal focus suggestion to show.'
+              )}
+            </dd>
+          </div>
+        </dl>
+
+        {todayEvents.length > 0 && (
+          <div className="ambient-briefing-events">
+            <p className={labelClass}>
+              Today{todayEvents.length > 4 ? ' · first four events' : ''}
+            </p>
+            <CalendarEventList events={todayEvents.slice(0, 4)} mode="today" />
+          </div>
+        )}
+      </section>
 
       <div className="ambient-quiet-actions">
         <button
@@ -3294,96 +3572,9 @@ function ContextFocus({
           disabled={contextState.isLoading}
           className="ambient-text-button"
         >
-          {contextState.isLoading ? 'Refreshing...' : 'Refresh'}
+          {contextState.isLoading ? 'Checking…' : 'Refresh briefing'}
         </button>
-        <p>
-          {context?.message ??
-            'Context loads from backend weather, calendar, and local memory.'}
-        </p>
       </div>
-
-      {contextState.error && (
-        <p className="ambient-warning">{contextState.error}</p>
-      )}
-
-      <section className="ambient-briefing">
-        <div className="ambient-briefing-lead">
-          <span>{context?.date ?? 'No daily context yet'}</span>
-          <p>
-            {proactiveSummary?.message ??
-              context?.message ??
-              'Start the backend and refresh this view.'}
-          </p>
-        </div>
-
-        <dl className="ambient-briefing-list">
-          <div>
-            <dt>Weather</dt>
-            <dd>{context?.weather.summary ?? 'Weather is not loaded.'}</dd>
-          </div>
-          <div>
-            <dt>Schedule</dt>
-            <dd>{context?.calendar.message ?? 'Calendar is not loaded.'}</dd>
-          </div>
-          <div>
-            <dt>Suggested Focus</dt>
-            <dd>
-              {firstSuggestion
-                ? `${firstSuggestion.title}. ${firstSuggestion.reason}`
-                : 'No focus suggestion yet.'}
-            </dd>
-          </div>
-          <div>
-            <dt>Memory</dt>
-            <dd>{memorySummary}</dd>
-          </div>
-        </dl>
-
-        {todayEvents.length > 0 && (
-          <div className="ambient-briefing-events">
-            <p className={labelClass}>Today</p>
-            <CalendarEventList events={todayEvents.slice(0, 4)} mode="today" />
-          </div>
-        )}
-
-        {(goals.length > 0 ||
-          routines.length > 0 ||
-          preferences.length > 0) && (
-          <div className="ambient-memory-stream">
-            <MemoryLineList
-              emptyText="Nothing important to remember."
-              items={[...goals, ...routines, ...preferences].slice(0, 5)}
-            />
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function MemoryLineList({
-  emptyText,
-  items,
-}: {
-  emptyText: string;
-  items: DailyContext['memory']['goals'];
-}) {
-  if (items.length === 0) {
-    return <p className="mt-3 text-sm text-muted">{emptyText}</p>;
-  }
-
-  return (
-    <div className="ambient-line-list">
-      {items.map((item) => (
-        <div className="ambient-line-item" key={item.id}>
-          <p className="font-semibold text-text">
-            {item.key.replace(/^goal: /, '')}
-          </p>
-          <p className="mt-2 text-sm leading-relaxed text-muted">
-            {item.value}
-          </p>
-        </div>
-      ))}
     </div>
   );
 }
