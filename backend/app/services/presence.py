@@ -78,6 +78,27 @@ class AssistantStateManager:
         with self._lock:
             return self._snapshot.model_copy(deep=True)
 
+    @staticmethod
+    def public_snapshot(snapshot: PresenceSnapshot) -> PresenceSnapshot:
+        """Public lifecycle only; never publish anyone's words to a guest."""
+        messages = {
+            "idle": "Assistant presence is idle.",
+            "wake_detected": "Wake detected. Preparing microphone.",
+            "listening": "Listening for a request.",
+            "processing": "Processing a request.",
+            "speaking": "Assistant response ready.",
+            "returning_to_idle": "Conversation ending.",
+            "sleeping": "Mirror is sleeping.",
+        }
+        return snapshot.model_copy(
+            update={
+                "transcript": None,
+                "interim_transcript": None,
+                "assistant_reply": None,
+                "message": messages[snapshot.state],
+            }
+        )
+
     def settings(self) -> PresenceSettings:
         with self._lock:
             return self._settings.model_copy(deep=True)
@@ -193,7 +214,10 @@ class AssistantStateManager:
 
     @staticmethod
     def _format_sse(snapshot: PresenceSnapshot) -> str:
-        payload = json.dumps(snapshot.model_dump(), separators=(",", ":"))
+        payload = json.dumps(
+            AssistantStateManager.public_snapshot(snapshot).model_dump(),
+            separators=(",", ":"),
+        )
         return f"event: presence\ndata: {payload}\n\n"
 
 

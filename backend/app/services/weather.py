@@ -54,6 +54,14 @@ def _describe(code: int | None) -> str:
 def get_weather() -> WeatherResponse:
     """Return current weather, cached for a few minutes and resilient to failures."""
     global _cache_value, _cache_expires
+    if settings.weather_location == "Location not set":
+        return WeatherResponse(
+            status="unconfigured",
+            location="Location not set",
+            temperature_c=None,
+            condition="Choose a weather location",
+            updated=None,
+        )
 
     now = time.monotonic()
     if _cache_value is not None and now < _cache_expires:

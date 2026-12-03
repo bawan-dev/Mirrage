@@ -41,6 +41,32 @@ VITE_EXPERIMENTAL_BROWSER_WAKE_WORD=true
 Leave it off by default. Browser speech recognition may use browser or operating
 system services, so it is not the privacy-first production path.
 
+## Ambient commands
+
+With the mirror’s existing microphone control, or by typing in the assistant,
+try “Mirrage, give me my daily briefing,” “Show weather,” “Open calendar,”
+“Show what’s playing,” or “Back to the mirror.” An opening command requests a
+panel, not an action: it does not start music, change a light, or share data.
+Email is not connected and Mirrage does not claim to have read it. Guest and
+personal permissions apply the same way as when using the screen.
+
+“Silent mode on” mutes Mirrage’s spoken replies; “Silent mode off” allows replies
+again. Neither phrase activates or disables a physical microphone. A typed or
+spoken “Hey Mirrage” on its own is not a request.
+
+## Offline voice release requirements
+
+A local wake engine keeps pre-wake audio on the device; it does not make the
+browser’s command recognition offline. A fully offline mode also needs a
+bundled or installed local recognizer, a visible per-device opt-in, a clear
+listening indicator, and a way to turn listening off. If the local recognizer
+or the approved model is missing, use typed controls rather than silently
+falling back to cloud recognition. Do not advertise hands-free or fully
+offline voice until the relevant model, consent controls, and hardware have
+been verified. See [the local wake bench](openwakeword.md) for the current
+model and licensing limits.
+
+
 ## Presence States
 
 ```text

@@ -1,0 +1,16 @@
+# Ambient Mirrage: what must pass before it ships
+
+The unit is a mirror first. Idle is a black display, not a dashboard. Give an explicit status at the edge while the command microphone is actually listening, reveal only the requested content, then return to a black display. Keep a conventional keyboard or button fallback for accessibility and recovery, separate from everyday use. A separate opt-in consent step is needed for any presence or camera feature. A camera seeing a person must never unlock their calendar, notifications or account.
+
+| Path | Release acceptance |
+| --- | --- |
+| Glass and thin enclosure | Read the actual running display through the selected glass at 1 m in the rooms it will ship for, and confirm the powered-off panel is not conspicuous. Measure from the wall with real mounts and plugs. Verify heat and mechanical safety before home installs. |
+| Wake / command | Run on the final microphone and compute board, offline if advertised. Test independent speakers across accents, distance, music and silence; publish measured false wakes, missed wakes and response time. Do not present a WAV fixture or simulated signal as hands-free hardware evidence. |
+| Listening indicator | The physical indicator must follow actual microphone capture, not merely a detected wake word or the assistant's visual state. Off on denial, lock, timeout, microphone failure, network/controller loss and restart. Prefer locally driven hardware over a home network dependency for the privacy indicator. A software change is not a physical microphone disconnect. |
+| Quiet / arrivals | Silent mode suppresses spoken greetings and replies without preventing an explicit request from showing on screen. Verify repeated arrivals are throttled, unknown visitors are only greeted generically and never get private content. Prefer non-identifying occupancy for the first greeting; if facial recognition ships, use separately approved opt-in local enrollment, visible sensor status, deletion and a non-biometric alternative. Do not improvise an infrared laser; choose an appropriately evaluated integrated sensor and assess the finished assembly. |
+| Private data | No guest transcript, calendar event, email or notification; no face-based automatic unlock. Verify wrong or expired approval, manual lock and expiry, account disconnect and household isolation. |
+| Phone onboarding | From a blank mirror, scan a QR, prove physical possession, complete owner setup, connect an approved test provider, then verify reconnect and disconnect after restart. No credentials in URLs, browser bundles or firmware. Test failed setup and factory reset. |
+| Integrations | Ship only tested and approved integrations. Keep full email content off ambient notifications by default. Non-sensitive local-news headlines must be from real sources, timestamped and offered, never automatically read as invented facts. No commercial Spotify claim without the appropriate provider agreement. |
+| Reliability | Verify boot back to a black guest mirror, automatic recovery after loss of power and internet, safe device defaults, update rollback, and no unintended operation when a provider is unconfigured. |
+
+The browser demo and fixture tests are not those acceptance checks. Do not take orders on the basis of the prototype alone.

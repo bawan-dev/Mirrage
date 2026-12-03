@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mirrage household synthetic storage check</title>
+  </head>
+  <body>
+    <h1>Mirrage household synthetic storage check</h1>
+    <p id="result" role="status">Running…</p>
+    <script type="module">
+      import {
+        listHouseholdFaces,
+        saveHouseholdFace,
+        forgetHouseholdFace,
+        clearHouseholdFaces,
+      } from '../src/householdFaceStore.ts';
+      import { checkHouseholdFace } from '../src/householdFaceDecision.ts';
+      const result = document.getElementById('result');
+      const vector = (value) => new Float32Array(128).fill(value);
+      const assert = (test, message) => {
+        if (!test) throw new Error(message);
+      };
+      let cleanup = false;
+      try {
+        assert(
+          location.origin === 'http://127.0.0.1:5198',
+          'Use the isolated loopback port 5198 only.',
+        );
+        assert(
+          (await listHouseholdFaces()).length === 0,
+          'Pre-existing records found. This test will not touch them.',
+        );
+        const controller = new AbortController();
+        const first = vector(0.12);
+        cleanup = true;
+        await saveHouseholdFace('Synthetic Alpha', first, controller.signal);
+        first.fill(0);
+        await saveHouseholdFace(
+          'Synthetic Beta',
+          vector(-0.12),
+          controller.signal,
+        );
+        let rejected = false;
+        try {
+          await saveHouseholdFace(
+            'Synthetic Delta',
+            vector(-0.11),
+            controller.signal,
+          );
+        } catch {
+          rejected = true;
+        }
+        assert(rejected, 'Duplicate resemblance was incorrectly saved.');
+        const rows = await listHouseholdFaces();
+        assert(rows.length === 2, 'Expected two stored introductions.');
+        assert(
+          checkHouseholdFace(vector(0.13), rows).kind === 'known',
+          'Could not match synthetic introduction on database reopen.',
+        );
+        const alpha = rows.find((entry) => entry.name === 'Synthetic Alpha');
+        assert(
+          alpha && alpha.descriptor[0] > 0,
+          'The saved template was not kept apart from the discarded probe.',
+        );
+        await forgetHouseholdFace(alpha.id);
+        assert(
+          (await listHouseholdFaces()).length === 1,
+          'Individual removal did not persist.',
+        );
+        await clearHouseholdFaces();
+        cleanup = false;
+        assert(
+          (await listHouseholdFaces()).length === 0,
+          'Clear-all did not persist.',
+        );
+        result.textContent =
+          'PASS: IndexedDB saved and reopened synthetic profiles, rejected a duplicate, and removed one and then all. No webcam was used.';
+      } catch (err) {
+        if (cleanup) await clearHouseholdFaces().catch(() => {});
+        result.textContent = 'FAIL: ' + err.message;
+      }
+    </script>
+  </body>
+</html>

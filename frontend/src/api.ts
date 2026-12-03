@@ -56,7 +56,10 @@ export function setHumanSessionToken(token: string | null): void {
   humanSessionToken = token?.trim() || null;
 }
 
-function requestHeaders(includeJson = false): HeadersInit {
+function requestHeaders(
+  includeJson = false,
+  includeHumanSession = true,
+): HeadersInit {
   const headers: Record<string, string> = {};
   if (includeJson) {
     headers['Content-Type'] = 'application/json';
@@ -64,7 +67,7 @@ function requestHeaders(includeJson = false): HeadersInit {
   if (trustedDeviceToken) {
     headers.Authorization = `Bearer ${trustedDeviceToken}`;
   }
-  if (humanSessionToken) {
+  if (includeHumanSession && humanSessionToken) {
     headers['X-Mirrage-Human-Session'] = humanSessionToken;
   }
   return headers;
@@ -82,10 +85,14 @@ async function fetchJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function postJson<T>(
+  path: string,
+  body: unknown,
+  includeHumanSession = true,
+): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
-    headers: requestHeaders(true),
+    headers: requestHeaders(true, includeHumanSession),
     body: JSON.stringify(body),
   });
 
@@ -95,6 +102,105 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
 
   return (await response.json()) as T;
 }
+
+export function localPasskeyStatus() {
+  return postJson<{ registered: boolean }>(
+    '/api/local-passkey/status',
+    {},
+    false,
+  );
+}
+
+export async function registerLocalPasskey() {
+  const { challenge_id, public_key } = await postJson<{
+    challenge_id: string;
+    public_key: PublicKeyCredentialCreationOptionsJSON;
+  }>('/api/local-passkey/register/start', {});
+  const credential = await navigator.credentials.create({
+    publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(public_key),
+  });
+  if (!(credential instanceof PublicKeyCredential))
+    throw new Error('No passkey returned.');
+  return postJson<{ registered: boolean }>(
+    '/api/local-passkey/register/finish',
+    {
+      challenge_id,
+      credential: credential.toJSON(),
+    },
+  );
+}
+
+export async function unlockLocalPasskey() {
+  const { challenge_id, public_key } = await postJson<{
+    challenge_id: string;
+    public_key: PublicKeyCredentialRequestOptionsJSON;
+  }>('/api/local-passkey/unlock/start', {}, false);
+  const credential = await navigator.credentials.get({
+    publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(public_key),
+  });
+  if (!(credential instanceof PublicKeyCredential))
+    throw new Error('Passkey not verified.');
+  return postJson<HumanSessionEnrollment>(
+    '/api/local-passkey/unlock/finish',
+    {
+      challenge_id,
+      credential: credential.toJSON(),
+    },
+    false,
+  );
+}
+
+export interface HouseholdProfile {
+  user_id: string;
+  display_name: string;
+  role: string;
+  enabled: boolean;
+  facts: { key: string; value: string; updated_at: string }[];
+}
+
+export interface HouseholdOverview {
+  profiles: HouseholdProfile[];
+  activity: {
+    actor_user_id: string;
+    subject_user_id: string;
+    action: string;
+    key: string | null;
+    created_at: string;
+  }[];
+}
+
+let householdHandoff: Promise<{ token: string }> | undefined;
+export function claimHouseholdHandoff():
+  | Promise<{ token: string }>
+  | undefined {
+  if (householdHandoff) return householdHandoff;
+  const match = window.location.hash.match(
+    /^#household-start=([a-f0-9]{64})$/u,
+  );
+  if (!match) return;
+  window.history.replaceState(
+    null,
+    '',
+    window.location.pathname + window.location.search,
+  );
+  householdHandoff = postJson<{ token: string }>(
+    '/api/local-household-bootstrap',
+    { nonce: match[1] },
+    false,
+  );
+  return householdHandoff;
+}
+
+export const getHouseholdProfile = () =>
+  postJson<HouseholdProfile>('/api/local-household/profile', {});
+export const setHouseholdMemoryConsent = (enabled: boolean) =>
+  postJson<HouseholdProfile>('/api/local-household/consent', { enabled });
+export const observeHouseholdTurn = (text: string) =>
+  postJson<HouseholdProfile>('/api/local-household/observe', { text });
+export const forgetHouseholdFact = (key: string) =>
+  postJson<HouseholdProfile>('/api/local-household/forget', { key });
+export const getHouseholdOverview = () =>
+  postJson<HouseholdOverview>('/api/local-household/overview', {});
 
 async function patchJson<T>(path: string, body: unknown): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
