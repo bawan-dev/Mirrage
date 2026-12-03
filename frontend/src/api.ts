@@ -73,9 +73,12 @@ function requestHeaders(
   return headers;
 }
 
-async function fetchJson<T>(path: string): Promise<T> {
+async function fetchJson<T>(
+  path: string,
+  includeHumanSession = true,
+): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: requestHeaders(),
+    headers: requestHeaders(false, includeHumanSession),
   });
 
   if (!response.ok) {
@@ -101,6 +104,36 @@ async function postJson<T>(
   }
 
   return (await response.json()) as T;
+}
+
+export type CoreSightStatus = {
+  enabled: boolean;
+  state: 'off' | 'starting' | 'ready' | 'unavailable';
+  visible_faces: number | null;
+  lighting: 'low' | 'usable' | null;
+};
+
+export function fetchCoreSight() {
+  return fetchJson<CoreSightStatus>('/api/local-core/sight', false);
+}
+
+export function setCoreSight(enabled: boolean) {
+  return postJson<CoreSightStatus>(
+    '/api/local-core/sight/preference',
+    { enabled },
+    enabled,
+  );
+}
+
+export function identifyCoreObject() {
+  return postJson<{ label: string }>('/api/local-core/sight/look', {}, false);
+}
+
+export function recallCoreObject() {
+  return fetchJson<{ label: string | null }>(
+    '/api/local-core/sight/recent',
+    false,
+  );
 }
 
 export function localPasskeyStatus() {

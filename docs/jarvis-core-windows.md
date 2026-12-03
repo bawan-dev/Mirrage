@@ -7,7 +7,7 @@ This is the first local runtime slice. It is not yet the hands-free perception o
 3. Existing Windows users can keep using the old Household directory; Core has separate data in `%LOCALAPPDATA%\Mirrage\Core`. No existing profiles, credentials or pairings are migrated.
 4. Sign-in launch is optional. Run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Set-Mirrage-Core-Autostart.ps1 -Action Enable` only after deciding to launch it at sign-in. Use `-Action Status` to check, or `-Action Disable` to remove only this checkout's Startup shortcut. This does not enable sensors. After disabling startup, stop the current Core separately if it is running.
 
-The Core's authenticated status endpoint exposes only coarse runtime health. A paired mirror credential, exact local frontend origin and loopback connection are necessary. There is no media streaming through this endpoint. Native camera and mic services are not connected in this phase; the old browser lab controls remain for explicit manual tests. The public demo has no access to Core.
+The Core's authenticated status endpoint exposes only coarse runtime health. A paired mirror credential, exact local frontend origin and loopback connection are necessary. There is no media streaming through this endpoint. The camera is off by default. See the separate [native sight bench](jarvis-sight-bench.md) before enabling it. Native mic is not wired into Core. The old launchers keep the explicit browser lab controls. The public demo has no access to Core.
 
 ## Acceptance and rollback
 

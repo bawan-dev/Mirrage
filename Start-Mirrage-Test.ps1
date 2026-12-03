@@ -51,7 +51,12 @@ if ($Household -and -not $Core) {
 }
 $front = Join-Path $root 'frontend'
 $vite = Join-Path $front 'node_modules/vite/bin/vite.js'
-$python = (Get-Command python -ErrorAction Stop).Source
+$corePython = Join-Path $root '.venv/Scripts/python.exe'
+$python = if ($Core -and (Test-Path -LiteralPath $corePython -PathType Leaf)) {
+    $corePython
+} else {
+    (Get-Command python -ErrorAction Stop).Source
+}
 $node = (Get-Command node -ErrorAction Stop).Source
 if (-not (Test-Path -LiteralPath $vite)) {
     throw 'Frontend dependencies are missing. In the frontend folder, run npm ci, then try again.'

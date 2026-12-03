@@ -6,6 +6,7 @@
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.mirrage_core import MirrageCore
 from backend.app.services.authentication import get_optional_principal
@@ -30,16 +31,78 @@ def local_core(request: Request) -> MirrageCore:
     return core
 
 
+def is_mirror(principal: AuthenticatedPrincipal) -> bool:
+    return (
+        principal.authentication_method == "trusted_device"
+        and principal.device_type == "mirror"
+    )
+
+
 @router.get("/status")
 async def core_status(
     response: Response,
     core: MirrageCore = Depends(local_core),
     principal: AuthenticatedPrincipal = Depends(get_optional_principal),
 ) -> dict[str, object]:
-    if (
-        principal.authentication_method != "trusted_device"
-        or principal.device_type != "mirror"
-    ):
+    if not is_mirror(principal):
         raise HTTPException(403, "A valid mirror credential is required.")
     response.headers["Cache-Control"] = "no-store"
     return core.status()
+
+
+class CameraPreference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(strict=True)
+
+
+def mirror_principal(
+    principal: AuthenticatedPrincipal = Depends(get_optional_principal),
+) -> AuthenticatedPrincipal:
+    if not is_mirror(principal):
+        raise HTTPException(403, "A valid mirror credential is required.")
+    return principal
+
+
+@router.get("/sight")
+async def sight_status(
+    response: Response,
+    core: MirrageCore = Depends(local_core),
+    _principal: AuthenticatedPrincipal = Depends(mirror_principal),
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    return core.sight.status()
+
+
+@router.post("/sight/preference")
+async def sight_preference(
+    payload: CameraPreference,
+    response: Response,
+    core: MirrageCore = Depends(local_core),
+    principal: AuthenticatedPrincipal = Depends(mirror_principal),
+) -> dict[str, object]:
+    if payload.enabled and (
+        principal.role != "owner" or not principal.human_session_active
+    ):
+        raise HTTPException(403, "A verified local owner must enable the camera.")
+    response.headers["Cache-Control"] = "no-store"
+    return await core.sight.change(payload.enabled)
+
+
+@router.post("/sight/look")
+async def sight_look(
+    response: Response,
+    core: MirrageCore = Depends(local_core),
+    _principal: AuthenticatedPrincipal = Depends(mirror_principal),
+) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
+    return {"label": await core.sight.look()}
+
+
+@router.get("/sight/recent")
+async def sight_recent(
+    response: Response,
+    core: MirrageCore = Depends(local_core),
+    _principal: AuthenticatedPrincipal = Depends(mirror_principal),
+) -> dict[str, str | None]:
+    response.headers["Cache-Control"] = "no-store"
+    return {"label": core.sight.recall()}

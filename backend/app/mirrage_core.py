@@ -14,6 +14,10 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from backend.app.core_sight import Sight
+from backend.app.local_vision import _identify
+from backend.app.native_rgb import iter_rgb
+
 logger = logging.getLogger(__name__)
 Service = Literal["local_ai", "camera", "microphone"]
 Health = Literal["off", "starting", "ready", "unavailable"]
@@ -86,6 +90,7 @@ class MirrageCore:
             if config.local_model
             else None
         )
+        self.sight = Sight(config.directory, iter_rgb, _identify)
         self._interval = interval
         self._events: asyncio.Queue[HealthEvent] = asyncio.Queue(maxsize=capacity)
         self._latest: dict[Service, HealthEvent] = {}
@@ -98,11 +103,13 @@ class MirrageCore:
             raise RuntimeError("Core is already running")
         self._started_at = datetime.now(UTC)
         self._tasks = [asyncio.create_task(self._consume())]
+        self.sight.start()
         if self._probe:
             self._tasks.append(asyncio.create_task(self._monitor_local_ai(self._probe)))
 
     async def stop(self) -> None:
         self._started_at = None
+        await self.sight.stop()
         for task in self._tasks:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
@@ -174,7 +181,11 @@ class MirrageCore:
         return {
             "state": "running" if self._started_at else "stopped",
             "started_at": self._started_at,
-            "services": {"camera": "off", "microphone": "off", "local_ai": model_state},
+            "services": {
+                "camera": self.sight.status()["state"],
+                "microphone": "off",
+                "local_ai": model_state,
+            },
             "dropped_health_events": self._dropped_events,
         }
 

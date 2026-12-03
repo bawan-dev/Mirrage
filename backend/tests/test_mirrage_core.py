@@ -128,6 +128,23 @@ def test_core_status_is_local_and_needs_a_real_mirror(tmp_path, monkeypatch):
         assert (
             client.get("http://example.org" + path, headers=headers).status_code == 404
         )
+        sight = "/api/local-core/sight"
+        assert client.get(sight, headers=headers).json()["state"] == "off"
+        assert client.get(sight, headers={"Origin": origin}).status_code == 403
+        assert client.post(sight + "/look", headers=headers).status_code == 409
+        assert client.get(sight + "/recent", headers=headers).json() == {"label": None}
+        assert (
+            client.post(
+                sight + "/preference", headers=headers, json={"enabled": True}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                sight + "/preference", headers=headers, json={"enabled": False}
+            ).json()["enabled"]
+            is False
+        )
     monkeypatch.setenv("MIRRAGE_CORE_ENABLED", "false")
     with TestClient(
         app, base_url="http://127.0.0.1:8818", client=("127.0.0.1", 1234)

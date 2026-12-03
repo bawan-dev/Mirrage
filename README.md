@@ -7,7 +7,7 @@ Mirrage is a local-first ambient assistant for a smart mirror. The goal is an as
 
 ## Project Jarvis development
 
-The [architecture audit and phase gates](docs/jarvis-architecture-audit.md) separate the existing Windows bench, the new Mirrage Core, the fictional public demo and the eventual physical product. The Core is a local process separate from the mirror display. It tracks local model availability and does not activate the camera or mic on its own. Native sensing, independent household enrolment and full Recall are later phases, not release claims.
+The [architecture audit and phase gates](docs/jarvis-architecture-audit.md) separate the existing Windows bench, the new Mirrage Core, the fictional public demo and the eventual physical product. The Core is a local process separate from the mirror display. It tracks local model availability and keeps sensors off until explicitly enabled. The [native sight bench](docs/jarvis-sight-bench.md) can keep an opted-in camera independent of the display; physical RGB and IR are not yet validated. Native microphone, independent household enrolment and full Recall are not release claims.
 
 For the new local runtime, see the [Core Windows runbook](docs/jarvis-core-windows.md).
 

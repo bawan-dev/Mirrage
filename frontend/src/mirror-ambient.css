@@ -321,3 +321,39 @@
     bottom: 4.2rem;
   }
 }
+
+.core-sight-status {
+  position: fixed;
+  inset: auto 1rem 1rem auto;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: 48vw;
+  border-radius: 999px;
+  padding: 0.35rem 0.65rem;
+  color: #f3ede5;
+  background: #23201d;
+  font-size: 0.78rem;
+}
+
+.core-sight-status [data-ready='true']::before {
+  content: '';
+  display: inline-block;
+  margin-right: 0.38rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  background: #ffc187;
+  border-radius: 100%;
+}
+
+.core-sight-status button {
+  text-decoration: underline;
+}
+
+@media (max-width: 520px) {
+  .core-sight-status {
+    bottom: 4.4rem;
+  }
+}
