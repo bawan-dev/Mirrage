@@ -117,6 +117,16 @@ export function fetchCoreSight() {
   return fetchJson<CoreSightStatus>('/api/local-core/sight', false);
 }
 
+export function sendCoreTurn(message: string, conversationId: string) {
+  return postJson<{ display: string; spoken: string }[]>(
+    '/api/local-core/turn',
+    {
+      message,
+      conversation_id: conversationId,
+    },
+  );
+}
+
 export function setCoreSight(enabled: boolean) {
   return postJson<CoreSightStatus>(
     '/api/local-core/sight/preference',

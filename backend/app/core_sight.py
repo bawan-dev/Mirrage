@@ -7,9 +7,12 @@ import base64
 import sqlite3
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing, closing
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time_ns
 from typing import Literal, Protocol
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 
@@ -24,6 +27,14 @@ class Frame(Protocol):
     def visible_faces(self) -> int | None: ...
     @property
     def lighting(self) -> Literal["low", "usable"] | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class SightSample:
+    frame_id: UUID
+    captured_at: datetime
+    observed_clock: float
+    frame: Frame
 
 
 class Sight:
@@ -42,7 +53,7 @@ class Sight:
         self._admin = asyncio.Lock()
         self._task: asyncio.Task[None] | None = None
         self._inference: asyncio.Task[str] | None = None
-        self._latest: tuple[float, Frame] | None = None
+        self._latest: SightSample | None = None
         self._last_label: tuple[float, str] | None = None
         self._generation = 0
         self._state: SightState = "off"
@@ -88,7 +99,17 @@ class Sight:
                         return
                     if not 0 < len(frame.jpeg) <= 250 * 1024:
                         continue
-                    self._latest = (self._clock(), frame)
+                    current_ns = time_ns()
+                    captured_ns = getattr(frame, "captured_ns", 0) or current_ns
+                    age = (current_ns - captured_ns) / 1e9
+                    if not 0 <= age <= _FRAME_MAX_AGE:
+                        continue
+                    self._latest = SightSample(
+                        uuid4(),
+                        datetime.fromtimestamp(captured_ns / 1e9, UTC),
+                        self._clock() - age,
+                        frame,
+                    )
                     self._state = "ready"
         except Exception:
             # Device errors must not affect Core or reveal native device details.
@@ -134,13 +155,21 @@ class Sight:
                 self._launch()
             return self.status()
 
-    def _fresh(self) -> Frame | None:
-        if self._latest and self._clock() - self._latest[0] <= _FRAME_MAX_AGE:
-            return self._latest[1]
+    @property
+    def generation(self) -> int:
+        return self._generation
+
+    def fresh_sample(self) -> SightSample | None:
+        if self._latest and self._is_fresh(self._latest):
+            return self._latest
         return None
 
+    def _is_fresh(self, sample: SightSample) -> bool:
+        return self._clock() - sample.observed_clock <= _FRAME_MAX_AGE
+
     def status(self) -> dict[str, object]:
-        frame = self._fresh()
+        sample = self.fresh_sample()
+        frame = sample.frame if sample else None
         state = "starting" if self._state == "ready" and frame is None else self._state
         return {
             "enabled": self._enabled,
@@ -151,7 +180,7 @@ class Sight:
 
     def recall(self) -> str | None:
         if (
-            self._fresh()
+            self.fresh_sample()
             and self._last_label
             and self._clock() - self._last_label[0] <= 60
         ):
@@ -159,27 +188,32 @@ class Sight:
         return None
 
     async def look(self) -> str:
-        sample = self._latest
-        if sample is None or self._clock() - sample[0] > _FRAME_MAX_AGE:
+        label, _ = await self.infer(self._identify)
+        if label != "unknown object":
+            self._last_label = (self._clock(), label)
+        return label
+
+    async def infer(
+        self, operation: Callable[[str], Awaitable[str]]
+    ) -> tuple[str, SightSample]:
+        sample = self.fresh_sample()
+        if sample is None:
             raise HTTPException(409, "No fresh camera view.")
-        received_at, frame = sample
         if self._inference is not None:
             raise HTTPException(429, "Mirrage is already looking.")
         generation = self._generation
-        encoded = base64.b64encode(frame.jpeg).decode("ascii")
-        task = asyncio.create_task(self._identify(encoded))
+        encoded = base64.b64encode(sample.frame.jpeg).decode("ascii")
+        task = asyncio.create_task(operation(encoded))
         self._inference = task
         try:
             label = await task
             if (
                 generation != self._generation
                 or self._latest is None
-                or self._clock() - received_at > _FRAME_MAX_AGE
+                or not self._is_fresh(sample)
             ):
                 raise HTTPException(409, "No fresh camera view.")
-            if label != "unknown object":
-                self._last_label = (self._clock(), label)
-            return label
+            return label, sample
         except asyncio.CancelledError:
             if generation == self._generation:
                 raise

@@ -16,11 +16,11 @@ _JPEG = b"\xff\xd8example\xff\xd9"
 def test_rgb_ipc_yields_only_bounded_valid_metadata_and_jpeg():
     async def run():
         stream = asyncio.StreamReader()
-        stream.feed_data(native_rgb._HEADER.pack(len(_JPEG), 2, 1) + _JPEG)
-        stream.feed_data(native_rgb._HEADER.pack(len(_JPEG), 255, 255) + _JPEG)
+        stream.feed_data(native_rgb._HEADER.pack(len(_JPEG), 2, 1, 123) + _JPEG)
+        stream.feed_data(native_rgb._HEADER.pack(len(_JPEG), 255, 255, 0) + _JPEG)
         stream.feed_eof()
         assert await native_rgb._read_frame(stream) == native_rgb.RgbFrame(
-            _JPEG, 2, "usable"
+            _JPEG, 2, "usable", 123
         )
         assert await native_rgb._read_frame(stream) == native_rgb.RgbFrame(
             _JPEG, None, None
@@ -44,7 +44,7 @@ def test_rgb_headers_reject_invalid_metadata_before_waiting_for_data(
 ):
     async def run():
         stream = asyncio.StreamReader()
-        stream.feed_data(native_rgb._HEADER.pack(size, face_count, lighting) + data)
+        stream.feed_data(native_rgb._HEADER.pack(size, face_count, lighting, 0) + data)
         with pytest.raises(native_rgb.RgbUnavailable):
             await asyncio.wait_for(native_rgb._read_frame(stream), 0.2)
 
@@ -82,7 +82,7 @@ def _fake_worker(monkeypatch, content, *, hang=True):
 
 def test_closing_after_first_frame_reaps_process(monkeypatch):
     async def run():
-        packet = native_rgb._HEADER.pack(len(_JPEG), 0, 0) + _JPEG
+        packet = native_rgb._HEADER.pack(len(_JPEG), 0, 0, 0) + _JPEG
         workers, _ = _fake_worker(monkeypatch, packet)
         async with aclosing(native_rgb.iter_rgb()) as frames:
             assert await anext(frames) == native_rgb.RgbFrame(_JPEG, 0, "low")

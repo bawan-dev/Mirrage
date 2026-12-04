@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Literal
 
 _MAX_JPEG = 160 * 1024
-_HEADER = struct.Struct("!IBB")
+_HEADER = struct.Struct("!IBBQ")
 _UNKNOWN = 255
 _FIRST_FRAME_TIMEOUT = 12.0
 _FRAME_TIMEOUT = 5.0
@@ -35,15 +35,18 @@ class RgbUnavailable(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class RgbFrame:
-    """Latest frame crop and coarse anonymous observations, not identity evidence."""
+    """Downscaled full frame and coarse anonymous observations."""
 
     jpeg: bytes
     visible_faces: int | None
     lighting: Literal["low", "usable"] | None
+    captured_ns: int = 0
 
 
 async def _read_frame(stream: asyncio.StreamReader) -> RgbFrame:
-    size, count, light = _HEADER.unpack(await stream.readexactly(_HEADER.size))
+    size, count, light, captured_ns = _HEADER.unpack(
+        await stream.readexactly(_HEADER.size)
+    )
     if (
         not 4 <= size <= _MAX_JPEG
         or (count != _UNKNOWN and count > _MAX_FACES)
@@ -57,6 +60,7 @@ async def _read_frame(stream: asyncio.StreamReader) -> RgbFrame:
         jpeg=jpeg,
         visible_faces=None if count == _UNKNOWN else count,
         lighting={0: "low", 1: "usable", _UNKNOWN: None}[light],
+        captured_ns=captured_ns,
     )
 
 
@@ -182,6 +186,7 @@ def _worker() -> int:
                 time.sleep(_SAMPLE_SECONDS)
                 continue
             failures = 0
+            captured_ns = time.time_ns()
             height, width = frame.shape[:2]
             if min(height, width) < 32:
                 return 4
@@ -202,19 +207,15 @@ def _worker() -> int:
                 if len(detections) <= _MAX_FACES:
                     faces = len(detections)
 
-            # Share only a downscaled centered square with the local reasoning
-            # consumer. No full frame or identifying features leave the worker.
-            side = min(height, width) * 2 // 3
-            x0, y0 = (width - side) // 2, (height - side) // 2
-            crop = frame[y0 : y0 + side, x0 : x0 + side]
-            if side > 384:
-                crop = cv2.resize(crop, (384, 384), interpolation=cv2.INTER_AREA)
+            # Preserve the entire field of view in the bounded local pipe.
             success, encoded = cv2.imencode(
-                ".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 72]
+                ".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 72]
             )
             if success and 4 <= encoded.nbytes <= _MAX_JPEG:
                 data = encoded.tobytes()
-                sys.stdout.buffer.write(_HEADER.pack(len(data), faces, lighting))
+                sys.stdout.buffer.write(
+                    _HEADER.pack(len(data), faces, lighting, captured_ns)
+                )
                 sys.stdout.buffer.write(data)
                 sys.stdout.buffer.flush()
             time.sleep(_SAMPLE_SECONDS)

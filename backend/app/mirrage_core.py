@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 import httpx
 
+from backend.app.core_conversation import CoreConversation
 from backend.app.core_sight import Sight
 from backend.app.local_vision import _identify
 from backend.app.native_rgb import iter_rgb
@@ -91,6 +92,7 @@ class MirrageCore:
             else None
         )
         self.sight = Sight(config.directory, iter_rgb, _identify)
+        self.conversation = CoreConversation(self.sight, config.local_model)
         self._interval = interval
         self._events: asyncio.Queue[HealthEvent] = asyncio.Queue(maxsize=capacity)
         self._latest: dict[Service, HealthEvent] = {}
@@ -109,6 +111,7 @@ class MirrageCore:
 
     async def stop(self) -> None:
         self._started_at = None
+        self.conversation.clear()
         await self.sight.stop()
         for task in self._tasks:
             task.cancel()

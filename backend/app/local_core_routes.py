@@ -8,6 +8,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from backend.app.core_conversation import CapabilityResult, CoreTurn
 from backend.app.mirrage_core import MirrageCore
 from backend.app.services.authentication import get_optional_principal
 from backend.app.services.identity_models import AuthenticatedPrincipal
@@ -85,7 +86,20 @@ async def sight_preference(
     ):
         raise HTTPException(403, "A verified local owner must enable the camera.")
     response.headers["Cache-Control"] = "no-store"
+    if not payload.enabled:
+        core.conversation.clear()
     return await core.sight.change(payload.enabled)
+
+
+@router.post("/turn")
+async def conversation_turn(
+    payload: CoreTurn,
+    response: Response,
+    core: MirrageCore = Depends(local_core),
+    principal: AuthenticatedPrincipal = Depends(mirror_principal),
+) -> list[CapabilityResult]:
+    response.headers["Cache-Control"] = "no-store"
+    return await core.conversation.respond(payload, principal)
 
 
 @router.post("/sight/look")

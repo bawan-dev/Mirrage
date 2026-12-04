@@ -54,8 +54,7 @@ import {
   unlockLocalPasskey,
   createHumanSession,
   fetchCoreSight,
-  identifyCoreObject,
-  recallCoreObject,
+  sendCoreTurn,
   setCoreSight,
   type CoreSightStatus,
   createRelationship,
@@ -563,6 +562,7 @@ export default function App() {
   const voiceCapturePendingRef = useRef(false);
   const voiceCaptureGenerationRef = useRef(0);
   const assistantSessionGenerationRef = useRef(0);
+  const coreConversationId = useRef<string | null>(null);
   const wakeRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const handledWakeSequenceRef = useRef<number | null>(null);
   const inactivityDimTimerRef = useRef<number | null>(null);
@@ -2170,51 +2170,6 @@ export default function App() {
     }
 
     if (isMirrorMode) {
-      if (sightMode) {
-        const revision = sightRevision.current;
-        let line = 'My camera view is unavailable just now.';
-        try {
-          if (sightDeviceId) {
-            if (sightMode === 'count') {
-              const status = await fetchCoreSight();
-              if (revision === sightRevision.current) setSightStatus(status);
-              const count = status.visible_faces;
-              if (status.state === 'ready' && count !== null) {
-                line =
-                  count === 0
-                    ? 'I do not see a face in my camera view.'
-                    : count === 1
-                      ? 'I can see one face in my camera view.'
-                      : `I can see ${count} faces in my camera view.`;
-                if (status.lighting === 'low')
-                  line += ' The light is low, so I may be missing someone.';
-              } else if (!status.enabled) line = 'My camera is off.';
-            } else {
-              const { label } =
-                sightMode === 'look'
-                  ? await identifyCoreObject()
-                  : await recallCoreObject();
-              if (label && label !== 'unknown object')
-                line =
-                  sightMode === 'look'
-                    ? `That looks like: ${label}.`
-                    : `The last object I could make out was: ${label}.`;
-              else
-                line =
-                  sightMode === 'look'
-                    ? 'I cannot make out that object.'
-                    : 'I do not have a recent object to recall.';
-            }
-          }
-        } catch {
-          // A missing or stale view is not evidence that nobody is present.
-        }
-        if (revision === sightRevision.current) {
-          showAmbientFeedback(line);
-          if (source === 'voice') speakText(line, true);
-        }
-        return;
-      }
       if (householdEnabled) {
         const utterance = stripAmbientAddress(message);
         if (!coreSightEnabled) {
@@ -2305,7 +2260,8 @@ export default function App() {
           if (source === 'voice') speakText(line, true);
           return;
         }
-        const key = requestedFact(utterance);
+        const requested = requestedFact(utterance);
+        const key = coreSightEnabled && requested === 'name' ? null : requested;
         if (key === 'name') {
           const verifiedName =
             personalMirror &&
@@ -2480,6 +2436,34 @@ export default function App() {
       if (command.kind === 'empty') {
         setDraft('');
         settlePresenceAfterSpeech();
+        return;
+      }
+      if (coreSightEnabled && command.kind === 'unrecognized') {
+        const session = assistantSessionGenerationRef.current;
+        const sight = sightRevision.current;
+        const current = () => session === assistantSessionGenerationRef.current;
+        coreConversationId.current ??= crypto.randomUUID();
+        setAssistantBusy(true);
+        try {
+          const results = await sendCoreTurn(
+            command.text,
+            coreConversationId.current,
+          );
+          if (!current() || sight !== sightRevision.current) return;
+          setDraft('');
+          showAmbientFeedback(
+            results.map((result) => result.display).join(' '),
+          );
+          if (source === 'voice')
+            speakText(results.map((result) => result.spoken).join(' '), true);
+        } catch {
+          if (!current()) return;
+          const line = 'The local assistant is unavailable.';
+          showAmbientFeedback(line);
+          if (source === 'voice') speakText(line, true);
+        } finally {
+          if (current()) setAssistantBusy(false);
+        }
         return;
       }
       if (!privateFocusAllowed || mirrorLockedRef.current) {
@@ -3609,6 +3593,7 @@ export default function App() {
     mirrorLockedRef.current = true;
     setMirrorLocked(true);
     assistantSessionGenerationRef.current += 1;
+    coreConversationId.current = null;
     voiceCaptureGenerationRef.current += 1;
     voiceCapturePendingRef.current = false;
     setMirrorControlsOpen(false);
