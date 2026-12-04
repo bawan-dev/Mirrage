@@ -30,13 +30,13 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _jpeg(x: int | None) -> bytes:
+def _jpeg(x: int | None, colour: str = "#e23b32") -> bytes:
     from PIL import Image, ImageDraw
 
     image = Image.new("RGB", (480, 270), "#aeb7bc")
     if x is not None:
         ImageDraw.Draw(image).rounded_rectangle(
-            (x, 100, x + 80, 165), radius=8, fill="#e23b32"
+            (x, 100, x + 80, 165), radius=8, fill=colour
         )
     with io.BytesIO() as buffer:
         image.save(buffer, format="JPEG", quality=72)
@@ -109,11 +109,12 @@ def test_core_route_with_real_models_and_wide_frame(tmp_path, monkeypatch):
         assert "red" in observed["display"].lower()
         payload["message"] = "And what colour is it?"
         next_id = uuid4()
-        core.sight._latest = SightSample(next_id, datetime.now(UTC), monotonic(), frame)
+        blue = RgbFrame(_jpeg(385, "#1e50ed"), None, "usable")
+        core.sight._latest = SightSample(next_id, datetime.now(UTC), monotonic(), blue)
         followup = client.post(path, headers=headers, json=payload).json()[0]
         print("Core route follow-up:", followup["display"])
         assert followup["status"] == "answered"
-        assert "red" in followup["display"].lower()
+        assert "blue" in followup["display"].lower()
         assert followup["observation"]["frame_id"] == str(next_id)
         payload["message"] = "What have I got here?"
         core.sight._latest = SightSample(
@@ -121,4 +122,14 @@ def test_core_route_with_real_models_and_wide_frame(tmp_path, monkeypatch):
         )
         stale = client.post(path, headers=headers, json=payload).json()[0]
         assert stale["status"] == "unavailable"
+        assert stale["reason"] == "stale_frame"
         assert stale["observation"] is None
+        core.sight._latest = None
+        trivia = {
+            "conversation_id": str(uuid4()),
+            "message": "What is the capital of France?",
+        }
+        general = client.post(path, headers=headers, json=trivia).json()[0]
+        assert general["source"] == "text_model"
+        assert "paris" in general["display"].lower()
+        assert general["observation"] is None

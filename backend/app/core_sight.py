@@ -20,6 +20,23 @@ SightState = Literal["off", "starting", "ready", "unavailable"]
 _FRAME_MAX_AGE = 4.0
 
 
+class SightUnavailable(HTTPException):
+    def __init__(
+        self,
+        reason: Literal["no_frame", "stale_frame", "capture_stopped", "inference_busy"],
+    ) -> None:
+        self.reason = reason
+        super().__init__(
+            429 if reason == "inference_busy" else 409,
+            {
+                "no_frame": "No fresh camera view.",
+                "stale_frame": "No fresh camera view.",
+                "capture_stopped": "The camera is off.",
+                "inference_busy": "Mirrage is already looking.",
+            }[reason],
+        )
+
+
 class Frame(Protocol):
     @property
     def jpeg(self) -> bytes: ...
@@ -198,26 +215,24 @@ class Sight:
     ) -> tuple[str, SightSample]:
         sample = self.fresh_sample()
         if sample is None:
-            raise HTTPException(409, "No fresh camera view.")
+            raise SightUnavailable("stale_frame" if self._latest else "no_frame")
         if self._inference is not None:
-            raise HTTPException(429, "Mirrage is already looking.")
+            raise SightUnavailable("inference_busy")
         generation = self._generation
         encoded = base64.b64encode(sample.frame.jpeg).decode("ascii")
         task = asyncio.create_task(operation(encoded))
         self._inference = task
         try:
             label = await task
-            if (
-                generation != self._generation
-                or self._latest is None
-                or not self._is_fresh(sample)
-            ):
-                raise HTTPException(409, "No fresh camera view.")
+            if generation != self._generation or self._latest is None:
+                raise SightUnavailable("capture_stopped")
+            if not self._is_fresh(sample):
+                raise SightUnavailable("stale_frame")
             return label, sample
         except asyncio.CancelledError:
             if generation == self._generation:
                 raise
-            raise HTTPException(409, "The camera is off.") from None
+            raise SightUnavailable("capture_stopped") from None
         finally:
             if self._inference is task:
                 self._inference = None

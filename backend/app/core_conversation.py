@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from backend.app.core_sight import Sight, SightSample
+from backend.app.core_sight import Sight, SightSample, SightUnavailable
 from backend.app.local_assistant import _SYSTEM as CHAT_SYSTEM
 from backend.app.local_household import _verified
 from backend.app.services.evidence_policy import (
@@ -36,6 +36,16 @@ Capability = Literal[
     "chat", "unsupported", "vision", "recent_vision", "faces", "profile"
 ]
 ResultStatus = Literal["answered", "uncertain", "unavailable", "denied", "unsupported"]
+_DEICTIC_ONLY = re.compile(
+    r"^(?:tell me about|describe|explain|what about|how about) (?:it|this|that)[.!?]*$",
+    re.I,
+)
+_PAST_REFERENCE = re.compile(r"\b(?:ago|earlier|previously|before that)\b", re.I)
+_OLDER_REFERENCE = re.compile(r"\bbefore (?:that|it)\b", re.I)
+_LOCAL_POSITION = re.compile(
+    r"\b(?:behind|beside|next to|in front of|across from|near) (?:me|us|you)\b",
+    re.I,
+)
 
 
 class CoreTurn(BaseModel):
@@ -85,6 +95,18 @@ class CapabilityResult(BaseModel):
     spoken: str
     source: Literal["camera", "verified_profile", "text_model"] | None = None
     observation: Observation | None = None
+    reason: (
+        Literal[
+            "planning_failed",
+            "no_frame",
+            "stale_frame",
+            "capture_stopped",
+            "inference_busy",
+            "vision_provider_failed",
+            "visual_answer_uncertain",
+        ]
+        | None
+    ) = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,12 +191,73 @@ async def confirm_image_need(
         return "NONE"
     if verdict == "NO":
         # Explicit past references must not be silently answered with a live image.
-        return (
-            "PAST"
-            if re.search(r"\b(?:ago|earlier|previously)\b", question, re.I)
-            else "CURRENT"
-        )
+        return "PAST" if _PAST_REFERENCE.search(question) else "CURRENT"
     raise ValueError("Invalid image need verdict")
+
+
+async def _public_scope(model: str, question: str) -> bool:
+    prompt = (
+        "Classify the request. PUBLIC means ordinary conversation, creative writing "
+        "or general knowledge, answerable without local evidence. PRIVATE means "
+        "something about the speaker, mirror, room, previous interaction or "
+        "external action. UNCLEAR means there is not enough context to tell. "
+        "Reply with a single category.\nRequest: " + question
+    )
+    result = await _ollama(
+        "chat",
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            "options": {"temperature": 0, "num_predict": 12},
+        },
+        10,
+    )
+    return result["message"]["content"].strip().upper() == "PUBLIC"
+
+
+async def resolve_capabilities(
+    model: str, question: str, previous: str | None
+) -> list[Capability]:
+    if previous is None and _DEICTIC_ONLY.fullmatch(question):
+        return ["unsupported"]
+    plan = await select_capabilities(model, question, previous)
+    selected = plan.selected()
+    image = {"vision", "recent_vision"}
+    # Independently check ordinary conversation that the planner would refuse
+    # or send to a camera. A speaker-relative location still needs evidence.
+    if (
+        (selected == ["unsupported"] or (not previous and set(selected) == {"vision"}))
+        and not _PAST_REFERENCE.search(question)
+        and not _LOCAL_POSITION.search(question)
+        and not unsupported_request(question)
+        and await _public_scope(model, question)
+    ):
+        return ["chat"]
+    if not image.intersection(selected):
+        return selected
+    need = await confirm_image_need(model, question, previous)
+    remaining = [item for item in selected if item not in image]
+    # A direct face-count question has a deterministic counter. Don't also
+    # send a frame to the model unless there is a separate request.
+    if remaining == ["faces"] and not re.search(r"\b(?:and|also)\b", question, re.I):
+        return remaining
+    if need == "PAST" or (
+        need == "CURRENT" and plan.previous_image and not plan.current_image
+    ):
+        return ["recent_vision", *remaining]
+    if need == "CURRENT":
+        return ["vision", *remaining]
+    if remaining:
+        return remaining
+    if previous is None and not _LOCAL_POSITION.search(question):
+        return ["chat"]
+    return ["unsupported"]
+
+
+def _echoes_question(answer: str, question: str) -> bool:
+    tokens = re.findall(r"\w+", answer.casefold())
+    return bool(tokens) and tokens == re.findall(r"\w+", question.casefold())
 
 
 def _has_visual_detail(image: str) -> bool:
@@ -213,7 +296,9 @@ async def answer_image(image: str, question: str, previous: str | None) -> str:
         15,
     )
     answer = ImageAnswer.model_validate_json(result["response"])
-    return answer.answer if answer.status == "observed" else ""
+    if answer.status != "observed" or _echoes_question(answer.answer, question):
+        return ""
+    return answer.answer
 
 
 def _reply(capability: Capability, status: ResultStatus, text: str) -> CapabilityResult:
@@ -236,7 +321,7 @@ class CoreConversation:
         self.sight = sight
         self.model = model
         self._busy = asyncio.Lock()
-        self._recent: OrderedDict[tuple, VisualTurn] = OrderedDict()
+        self._recent: OrderedDict[tuple, tuple[VisualTurn, ...]] = OrderedDict()
 
     def clear(self) -> None:
         self._recent.clear()
@@ -263,60 +348,61 @@ class CoreConversation:
                 )
             ]
         generation = self.sight.generation
-        while self._recent and next(iter(self._recent.values())).expires <= monotonic():
+        now = monotonic()
+        while self._recent and next(iter(self._recent.values()))[-1].expires <= now:
             self._recent.popitem(last=False)
         key = (principal.device_id, principal.human_session_id, turn.conversation_id)
-        recent = self._recent.get(key)
-        if recent and recent.generation != generation:
-            recent = None
+        history = tuple(
+            item
+            for item in self._recent.get(key, ())
+            if item.generation == generation and item.expires > now
+        )
+        recent = history[-1] if history else None
         previous = recent.question if recent else None
         try:
-            plan = await select_capabilities(self.model, turn.message, previous)
-        except (ValueError, TypeError, KeyError, httpx.HTTPError):
+            selected = await resolve_capabilities(self.model, turn.message, previous)
+        except (AttributeError, ValueError, TypeError, KeyError, httpx.HTTPError):
             return [
                 _reply(
                     "unsupported", "unavailable", "I couldn’t work out how to answer."
-                )
+                ).model_copy(update={"reason": "planning_failed"})
             ]
-        selected = plan.selected()
-        if "vision" in selected or "recent_vision" in selected:
-            try:
-                need = await confirm_image_need(self.model, turn.message, previous)
-            except (AttributeError, ValueError, TypeError, KeyError, httpx.HTTPError):
-                return [_reply("vision", "uncertain", "I can’t tell.")]
-            selected = [
-                item for item in selected if item not in ("vision", "recent_vision")
-            ]
-            if need == "PAST" or (
-                need == "CURRENT" and plan.previous_image and not plan.current_image
-            ):
-                selected.insert(0, "recent_vision")
-            elif need == "CURRENT":
-                selected.insert(0, "vision")
-            elif not selected:
-                selected = ["chat"] if previous is None else ["unsupported"]
         results = []
         for capability in selected:
             if capability == "vision":
                 if generation != self.sight.generation:
                     results.append(_reply("vision", "unavailable", "I can’t tell."))
                     continue
-                result = await self._vision(turn.message, previous)
+                # Prior answers can identify a referent, but only a new frame
+                # can provide evidence for the current question.
+                visual_context = (
+                    f"{recent.question}\nPrevious answer: {recent.answer}"
+                    if recent
+                    else None
+                )
+                result = await self._vision(turn.message, visual_context)
                 results.append(result)
                 if result.observation and result.status == "answered":
-                    self._recent[key] = VisualTurn(
+                    entry = VisualTurn(
                         turn.message,
                         result.display,
                         result.observation,
                         monotonic() + 60,
                         generation,
                     )
+                    self._recent[key] = (*history[-3:], entry)
                     self._recent.move_to_end(key)
                     if len(self._recent) > 32:
                         self._recent.popitem(last=False)
             elif capability == "recent_vision":
-                if recent and generation == self.sight.generation:
-                    text = f"Earlier, the camera showed this: {recent.answer}"
+                offset = 2 if _OLDER_REFERENCE.search(turn.message) else 1
+                observed = history[-offset] if len(history) >= offset else None
+                if (
+                    observed
+                    and observed.expires > monotonic()
+                    and generation == self.sight.generation
+                ):
+                    text = f"Earlier, the camera showed this: {observed.answer}"
                     results.append(
                         CapabilityResult(
                             capability=capability,
@@ -324,7 +410,7 @@ class CoreConversation:
                             source="camera",
                             display=text,
                             spoken=text,
-                            observation=recent.observation.model_copy(
+                            observation=observed.observation.model_copy(
                                 update={"historical": True}
                             ),
                         )
@@ -352,6 +438,10 @@ class CoreConversation:
             answer, sample = await self.sight.infer(
                 lambda image: answer_image(image, question, previous)
             )
+        except SightUnavailable as error:
+            return _reply("vision", "unavailable", "I can’t tell.").model_copy(
+                update={"reason": error.reason}
+            )
         except (
             HTTPException,
             httpx.HTTPError,
@@ -361,7 +451,9 @@ class CoreConversation:
             OSError,
             ImportError,
         ):
-            return _reply("vision", "unavailable", "I can’t tell.")
+            return _reply("vision", "unavailable", "I can’t tell.").model_copy(
+                update={"reason": "vision_provider_failed"}
+            )
         observation = _observation(sample, VISION_MODEL)
         if not answer or guard_generated_reply(answer).startswith(
             "I don’t know your name"
@@ -373,6 +465,7 @@ class CoreConversation:
                 display="I can’t tell.",
                 spoken="I can’t tell.",
                 observation=observation,
+                reason="visual_answer_uncertain",
             )
         return CapabilityResult(
             capability="vision",
@@ -438,6 +531,8 @@ class CoreConversation:
     async def _chat(self, message: str) -> CapabilityResult:
         if refusal := unsupported_request(message):
             return _reply("chat", "unsupported", refusal)
+        if _LOCAL_POSITION.search(message):
+            return _reply("chat", "unsupported", "I can’t tell.")
         try:
             result = await _ollama(
                 "generate",

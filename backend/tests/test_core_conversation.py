@@ -51,19 +51,23 @@ def test_core_turn_evidence_permissions_and_followup(tmp_path, monkeypatch):
     first = "What have I got here?"
     followup = "And what shade is it?"
     private = "Which name is on my account and what am I showing?"
+    history_queries = {"What was there before?", "What did I show you before that?"}
 
     async def select(_model, question, previous):
         trace.questions.append((question, previous))
         return conversation.CapabilityPlan(
             current_image=question in {first, followup, private},
-            previous_image=question == "What was there before?",
+            previous_image=question in history_queries,
             face_count=False,
             account_name=question == private,
             unsupported=False,
         )
 
     async def confirm(_model, question, _previous):
-        return "PAST" if question == "What was there before?" else "CURRENT"
+        return "PAST" if question in history_queries else "CURRENT"
+
+    async def public(_model, _question):
+        return False
 
     async def recognize(image, question, previous):
         trace.images.append((base64.b64decode(image), question, previous))
@@ -71,6 +75,7 @@ def test_core_turn_evidence_permissions_and_followup(tmp_path, monkeypatch):
 
     monkeypatch.setattr(conversation, "select_capabilities", select)
     monkeypatch.setattr(conversation, "confirm_image_need", confirm)
+    monkeypatch.setattr(conversation, "_public_scope", public)
     monkeypatch.setattr(conversation, "answer_image", recognize)
     original_frame = RgbFrame(b"fixture-wide-frame", 1, "usable", time_ns())
     sample = SightSample(uuid4(), datetime.now(UTC), monotonic(), original_frame)
@@ -94,7 +99,9 @@ def test_core_turn_evidence_permissions_and_followup(tmp_path, monkeypatch):
         assert (
             turn(first, headers | {"Origin": "https://example.test"}).status_code == 404
         )
-        assert turn(first).json()[0]["status"] == "unavailable"
+        unavailable = turn(first).json()[0]
+        assert unavailable["status"] == "unavailable"
+        assert unavailable["reason"] == "no_frame"
         assert trace.images == []
         core.sight._latest = sample
         response = turn(first)
@@ -104,10 +111,16 @@ def test_core_turn_evidence_permissions_and_followup(tmp_path, monkeypatch):
         assert visual["observation"]["frame_id"] == str(sample.frame_id)
         assert trace.images == [(original_frame.jpeg, first, None)]
         assert turn(followup).json()[0]["display"] == "red"
-        assert trace.images[-1] == (original_frame.jpeg, followup, first)
+        assert trace.images[-1] == (
+            original_frame.jpeg,
+            followup,
+            f"{first}\nPrevious answer: A red rectangle.",
+        )
         historical = turn("What was there before?").json()[0]
         assert historical["observation"]["historical"] is True
         assert historical["display"].startswith("Earlier,")
+        older = turn("What did I show you before that?").json()[0]
+        assert older["display"] == "Earlier, the camera showed this: A red rectangle."
         assert (
             turn("What was there before?", conversation_id=str(uuid4())).json()[0][
                 "status"
