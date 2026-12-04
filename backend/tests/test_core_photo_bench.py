@@ -11,7 +11,7 @@ from time import monotonic
 
 import pytest
 
-from backend.app.core_conversation import answer_image
+from backend.app.core_conversation import VISION_MODEL, answer_image
 
 PHOTO_DIR = os.getenv("MIRRAGE_EVAL_PHOTOS")
 LONG_SIDE = int(os.getenv("MIRRAGE_EVAL_LONG_SIDE", "480"))
@@ -141,7 +141,7 @@ CASES = (
 def test_real_photo_vqa_scorecard():
     from PIL import Image, ImageOps
 
-    async def run():
+    async def run(model):
         matches = 0
         for label, photo, question, expected, previous in CASES:
             with Image.open(Path(PHOTO_DIR) / f"{photo}.jpg") as original:
@@ -151,7 +151,7 @@ def test_real_photo_vqa_scorecard():
                 frame.save(buffer, format="JPEG", quality=72)
                 encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
             started = monotonic()
-            answer = await answer_image(encoded, question, previous)
+            answer = await answer_image(encoded, question, previous, model=model)
             matched = (
                 bool(re.search(expected, answer, re.I)) if expected else not answer
             )
@@ -160,9 +160,10 @@ def test_real_photo_vqa_scorecard():
                 f"{label}: {answer!r} | expected {expected or 'abstain'} | "
                 f"{'match' if matched else 'miss'} | {monotonic() - started:.2f}s"
             )
-        print(f"Photo concept checks: {matches}/{len(CASES)}")
+        print(f"{model} photo concept checks: {matches}/{len(CASES)}")
 
-    asyncio.run(run())
+    for model in os.getenv("MIRRAGE_EVAL_VISION_MODELS", VISION_MODEL).split(","):
+        asyncio.run(run(model.strip()))
 
 
 @pytest.mark.skipif(not HAND_MODEL, reason="Requires a local MediaPipe hand model")

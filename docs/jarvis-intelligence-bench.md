@@ -49,6 +49,14 @@ It reports landmarks and joint angles for real photos. It does not count fingers
 using a single threshold. A folded thumb can have a nearly straight joint and a
 hand holding a phone can be detected despite partial occlusion.
 
+Set `MIRRAGE_EVAL_VISION_MODELS='moondream:1.8b,qwen2.5vl:3b'` to compare both
+installed models on the exact same 16 questions. [Qwen2.5-VL 3B](https://ollama.com/library/qwen2.5vl)
+is a 3.2 GB download. It scored 14/16 versus 13/16 for Moondream, recovering the
+pillow and edge-phone answers while missing both open palms. With Qwen installed,
+set `$env:MIRRAGE_CORE_VISION_MODEL = 'qwen2.5vl:3b'` before launching Core for an
+authorised test. The route reports the selected model in its observation evidence.
+Leave the variable unset to use Moondream.
+
 ## Speech comparison
 
 The bench ran on an i9-14900HX with 63.7 GiB RAM and an RTX 5070 Ti Laptop GPU
@@ -90,6 +98,26 @@ isolated Whisper comparator is `ggml-base.en-q5_1.bin` (57 MiB per the
 [upstream model table](https://huggingface.co/ggerganov/whisper.cpp/blob/main/README.md)).
 Evaluate transcription separately from wake detection before changing the launcher.
 
+The dedicated wake probe used [Sherpa-ONNX GigaSpeech INT8](https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/index.html#gigaspeech-3-3m-2024-01-01),
+`sherpa-onnx==1.12.40` and `sentencepiece==0.2.1` in an isolated Windows x64
+Python 3.11 directory. It played 100 ms blocks to the spotter and passed the
+trailing samples from the last keyword token to Whisper. Run the probe on a
+manifest of `{wav, spoken, wake}` records:
+
+```powershell
+.\.venv\Scripts\python.exe -B -m backend.tests.wake_bench --manifest <manifest.json> --kws <unpacked-kws-model> --whisper <whisper-cli.exe> --whisper-model <ggml-tiny.en-q5_1.bin>
+```
+
+The added Hazel positives were “Hey Mirrage, what is in my hand?” and
+“Mirage, what is in my hand?” alongside the existing single-word sample.
+Negatives were “Marriage is a big decision,” “I saw a mirage in the desert,”
+“Hey, the marriage ceremony starts now,” and an ordinary weather question.
+The two-word detector caught the prefixed positive at both thresholds and no
+negative clips. Whisper recovered the entire immediate command. The one-word
+detector triggered inside the unrelated desert sentence, and lowering the
+threshold recovered only one single-word positive. These samples justify a
+larger test of the two-word design, without establishing a real false-wake rate.
+
 ## Authorised hardware acceptance
 
 Only run the physical steps in an explicitly authorised test. Use the local
@@ -116,8 +144,11 @@ inspecting when the test ends. No diagnostic transcript or image log is needed.
 5. Try a name request locked, then with a verified fictional profile. Check that
    the guest receives no private name and the verified name stays off the speaker.
    Try a spoken correction and confirm it cannot overwrite the profile. Test
-   existing authorised Recall separately. Confirmation-based voice memory is
-   still awaiting implementation.
+   voice memory with a fictional preference. A clear first-use coffee or tea
+   preference can save under opt-in. A conflicting value or unclear recognition
+   must show a proposal before saving. Verify the original stays until approval,
+   then restart and ask for it with a fresh verified session. Private facts
+   should be displayed and should stay off the room speaker.
 6. Turn off both sensors using the existing controls. Confirm indicator and
    status changes, historical visual context cleared, and a new sight request
    unavailable. Restart Core and verify the persisted camera-off preference.

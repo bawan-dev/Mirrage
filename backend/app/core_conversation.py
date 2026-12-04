@@ -19,21 +19,38 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from backend.app.core_memory import (
+    LABELS as MEMORY_LABELS,
+)
+from backend.app.core_memory import (
+    CoreMemory,
+    MemoryEvidence,
+    MemoryProposal,
+    active_household_user,
+    is_recall,
+    memory_candidate,
+)
 from backend.app.core_sight import Sight, SightSample, SightUnavailable
 from backend.app.local_assistant import _SYSTEM as CHAT_SYSTEM
-from backend.app.local_household import _verified
 from backend.app.services.evidence_policy import (
     guard_generated_reply,
     unsupported_request,
 )
 from backend.app.services.identity_models import AuthenticatedPrincipal
-from backend.app.services.identity_store import IdentityNotFoundError
-from backend.app.services.relationship_store import relationship_store
+from backend.app.voice_receipt import consume
 
 VISION_MODEL = "moondream:1.8b"
+VISION_MODELS = frozenset((VISION_MODEL, "qwen2.5vl:3b"))
 LOOPBACK = "http://127.0.0.1:11434/api"
 Capability = Literal[
-    "chat", "unsupported", "vision", "recent_vision", "faces", "profile"
+    "chat",
+    "unsupported",
+    "vision",
+    "recent_vision",
+    "faces",
+    "profile",
+    "memory",
+    "remember",
 ]
 ResultStatus = Literal["answered", "uncertain", "unavailable", "denied", "unsupported"]
 _DEICTIC_ONLY = re.compile(
@@ -52,6 +69,8 @@ class CoreTurn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     conversation_id: UUID
     message: str = Field(min_length=1, max_length=1000)
+    source: Literal["typed", "voice"] = "typed"
+    voice_receipt: UUID | None = None
 
 
 class CapabilityPlan(BaseModel):
@@ -93,8 +112,12 @@ class CapabilityResult(BaseModel):
     status: ResultStatus
     display: str
     spoken: str
-    source: Literal["camera", "verified_profile", "text_model"] | None = None
+    source: (
+        Literal["camera", "verified_profile", "text_model", "household_memory"] | None
+    ) = None
     observation: Observation | None = None
+    proposal: MemoryProposal | None = None
+    memories: list[MemoryEvidence] = Field(default_factory=list)
     reason: (
         Literal[
             "planning_failed",
@@ -219,6 +242,49 @@ async def _public_scope(model: str, question: str) -> bool:
 async def resolve_capabilities(
     model: str, question: str, previous: str | None
 ) -> list[Capability]:
+    return list(
+        dict.fromkeys(
+            capability
+            for capability, _ in await resolve_requests(model, question, previous)
+        )
+    )
+
+
+# Explicit clause boundaries allow each independent request to retain its own
+# permission check. Ordinary conjunctions inside a single request stay intact.
+_CLAUSE = re.compile(
+    r"(?:[?;]\s+|,?\s+and\s+)(?=(?:what|which|who|where|when|how|"
+    r"tell me|read me|show me|recall)\b)",
+    re.I,
+)
+_PROFILE_READ = re.compile(
+    r"^(?:what(?: is|'s|’s| s) my name|"
+    r"(?:what|which) name is on my (?:account|profile)|"
+    r"(?:tell me|show me|read me) my (?:saved |profile |account )?name)[.!?]*$",
+    re.I,
+)
+_NAME_DECLARATION = re.compile(r"^(?:no[, ]+)?(?:my name is|call me)\s+\S", re.I)
+
+
+async def resolve_requests(
+    model: str, question: str, previous: str | None
+) -> list[tuple[Capability, str]]:
+    parts = _CLAUSE.split(question, maxsplit=2)
+    results = []
+    for part in parts:
+        part = part.strip()
+        capabilities = await _resolve_clause(model, part, previous)
+        results.extend((capability, part) for capability in capabilities)
+    return results
+
+
+async def _resolve_clause(
+    model: str, question: str, previous: str | None
+) -> list[Capability]:
+    if _PROFILE_READ.fullmatch(question):
+        return ["profile"]
+    if is_recall(question):
+        return ["memory"]
     if previous is None and _DEICTIC_ONLY.fullmatch(question):
         return ["unsupported"]
     plan = await select_capabilities(model, question, previous)
@@ -269,7 +335,9 @@ def _has_visual_detail(image: str) -> bool:
         return max(ImageStat.Stat(thumbnail).stddev) >= 5
 
 
-async def answer_image(image: str, question: str, previous: str | None) -> str:
+async def answer_image(
+    image: str, question: str, previous: str | None, *, model: str = VISION_MODEL
+) -> str:
     if not await run_in_threadpool(_has_visual_detail, image):
         return ""
     prompt = (
@@ -286,7 +354,7 @@ async def answer_image(image: str, question: str, previous: str | None) -> str:
     result = await _ollama(
         "generate",
         {
-            "model": VISION_MODEL,
+            "model": model,
             "prompt": prompt,
             "format": ImageAnswer.model_json_schema(),
             "images": [image],
@@ -317,9 +385,17 @@ def _observation(sample: SightSample, model: str) -> Observation:
 
 
 class CoreConversation:
-    def __init__(self, sight: Sight, model: str | None) -> None:
+    def __init__(
+        self,
+        sight: Sight,
+        model: str | None,
+        memory: CoreMemory,
+        vision_model: str = VISION_MODEL,
+    ) -> None:
         self.sight = sight
         self.model = model
+        self.memory = memory
+        self.vision_model = vision_model
         self._busy = asyncio.Lock()
         self._recent: OrderedDict[tuple, tuple[VisualTurn, ...]] = OrderedDict()
 
@@ -341,6 +417,14 @@ class CoreConversation:
     async def _respond(
         self, turn: CoreTurn, principal: AuthenticatedPrincipal
     ) -> list[CapabilityResult]:
+        if _NAME_DECLARATION.search(turn.message):
+            return [
+                _reply("unsupported", "unsupported", "I haven’t changed your profile.")
+            ]
+        if candidate := memory_candidate(turn.message):
+            return [await run_in_threadpool(self._remember, turn, principal, candidate)]
+        if not self.model and is_recall(turn.message):
+            return [await run_in_threadpool(self._recall, principal, turn.message)]
         if not self.model:
             return [
                 _reply(
@@ -360,7 +444,7 @@ class CoreConversation:
         recent = history[-1] if history else None
         previous = recent.question if recent else None
         try:
-            selected = await resolve_capabilities(self.model, turn.message, previous)
+            selected = await resolve_requests(self.model, turn.message, previous)
         except (AttributeError, ValueError, TypeError, KeyError, httpx.HTTPError):
             return [
                 _reply(
@@ -368,7 +452,7 @@ class CoreConversation:
                 ).model_copy(update={"reason": "planning_failed"})
             ]
         results = []
-        for capability in selected:
+        for capability, question in selected:
             if capability == "vision":
                 if generation != self.sight.generation:
                     results.append(_reply("vision", "unavailable", "I can’t tell."))
@@ -380,11 +464,11 @@ class CoreConversation:
                     if recent
                     else None
                 )
-                result = await self._vision(turn.message, visual_context)
+                result = await self._vision(question, visual_context)
                 results.append(result)
                 if result.observation and result.status == "answered":
                     entry = VisualTurn(
-                        turn.message,
+                        question,
                         result.display,
                         result.observation,
                         monotonic() + 60,
@@ -395,7 +479,7 @@ class CoreConversation:
                     if len(self._recent) > 32:
                         self._recent.popitem(last=False)
             elif capability == "recent_vision":
-                offset = 2 if _OLDER_REFERENCE.search(turn.message) else 1
+                offset = 2 if _OLDER_REFERENCE.search(question) else 1
                 observed = history[-offset] if len(history) >= offset else None
                 if (
                     observed
@@ -428,7 +512,11 @@ class CoreConversation:
             elif capability == "profile":
                 results.append(await run_in_threadpool(self._profile, principal))
             elif capability == "chat":
-                results.append(await self._chat(turn.message))
+                results.append(await self._chat(question))
+            elif capability == "memory":
+                results.append(
+                    await run_in_threadpool(self._recall, principal, question)
+                )
             else:
                 results.append(_reply(capability, "unsupported", "I can’t tell."))
         return results
@@ -436,7 +524,9 @@ class CoreConversation:
     async def _vision(self, question: str, previous: str | None) -> CapabilityResult:
         try:
             answer, sample = await self.sight.infer(
-                lambda image: answer_image(image, question, previous)
+                lambda image: answer_image(
+                    image, question, previous, model=self.vision_model
+                )
             )
         except SightUnavailable as error:
             return _reply("vision", "unavailable", "I can’t tell.").model_copy(
@@ -454,7 +544,7 @@ class CoreConversation:
             return _reply("vision", "unavailable", "I can’t tell.").model_copy(
                 update={"reason": "vision_provider_failed"}
             )
-        observation = _observation(sample, VISION_MODEL)
+        observation = _observation(sample, self.vision_model)
         if not answer or guard_generated_reply(answer).startswith(
             "I don’t know your name"
         ):
@@ -493,30 +583,20 @@ class CoreConversation:
             observation=_observation(sample, "opencv-haar"),
         )
 
+    def is_shared(self) -> bool:
+        sample = self.sight.fresh_sample()
+        return bool(sample and (sample.frame.visible_faces or 0) > 1)
+
     def _profile(self, principal: AuthenticatedPrincipal) -> CapabilityResult:
         try:
-            user = _verified(principal)
-            session = relationship_store.get_human_session(
-                principal.human_session_id, user.public_id
-            )
-            if (
-                session.device_id != principal.device_id
-                or session.status != "active"
-                or datetime.fromisoformat(session.expires_at) <= datetime.now(UTC)
-            ):
-                raise HTTPException(403, "Your profile session has ended.")
-        except (HTTPException, IdentityNotFoundError):
+            user = active_household_user(principal)
+        except HTTPException:
             return _reply(
                 "profile",
                 "denied",
                 "I don’t know your name without a verified profile.",
             )
-        sample = self.sight.fresh_sample()
-        if (
-            sample
-            and sample.frame.visible_faces is not None
-            and sample.frame.visible_faces > 1
-        ):
+        if self.is_shared():
             return _reply(
                 "profile", "denied", "I can’t show your profile name in a shared view."
             )
@@ -526,6 +606,59 @@ class CoreConversation:
             source="verified_profile",
             display=f"Name on your profile: {user.display_name}",
             spoken="Your profile name is on screen.",
+        )
+
+    def _remember(self, turn, principal, candidate) -> CapabilityResult:
+        if self.is_shared():
+            return _reply(
+                "remember", "denied", "I can’t save a personal fact in a shared view."
+            )
+        confidence = (
+            consume(turn.voice_receipt, turn.message)
+            if turn.source == "voice"
+            else None
+        )
+        try:
+            status, proposal = self.memory.ingest(
+                principal, turn.conversation_id, candidate, turn.source, confidence
+            )
+        except HTTPException:
+            return _reply("remember", "denied", "Unlock your profile to save a memory.")
+        if proposal:
+            result = _reply(
+                "remember", "uncertain", "Please review the memory on screen."
+            )
+            return result.model_copy(update={"proposal": proposal})
+        if status == "disabled":
+            return _reply("remember", "denied", "That memory wasn’t saved.")
+        return _reply(
+            "remember",
+            "answered",
+            "That’s already saved."
+            if status == "unchanged"
+            else "I saved that preference.",
+        )
+
+    def _recall(self, principal, question) -> CapabilityResult:
+        try:
+            if self.is_shared():
+                raise HTTPException(403)
+            records = self.memory.recall(principal, question)
+        except HTTPException:
+            return _reply("memory", "denied", "I can’t show private memories here.")
+        if not records:
+            return _reply(
+                "memory", "unavailable", "I couldn’t find a relevant saved memory."
+            )
+        return CapabilityResult(
+            capability="memory",
+            status="answered",
+            source="household_memory",
+            display=" · ".join(
+                f"{MEMORY_LABELS[record.key]}: {record.value}" for record in records
+            ),
+            spoken="Your saved notes are on screen.",
+            memories=records,
         )
 
     async def _chat(self, message: str) -> CapabilityResult:

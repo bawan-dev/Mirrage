@@ -14,7 +14,8 @@ from uuid import UUID, uuid4
 
 import httpx
 
-from backend.app.core_conversation import CoreConversation
+from backend.app.core_conversation import VISION_MODEL, VISION_MODELS, CoreConversation
+from backend.app.core_memory import CoreMemory
 from backend.app.core_sight import Sight
 from backend.app.local_vision import _identify
 from backend.app.native_rgb import iter_rgb
@@ -29,6 +30,7 @@ Probe = Callable[[], Awaitable[bool]]
 class CoreSettings:
     directory: Path
     local_model: str | None
+    vision_model: str = VISION_MODEL
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> CoreSettings | None:
@@ -42,8 +44,13 @@ class CoreSettings:
         if directory != Path(household) or not directory.is_dir():
             raise ValueError("Core requires an existing matching household directory")
         model = env.get("MIRRAGE_AI_MODEL")
+        vision_model = env.get("MIRRAGE_CORE_VISION_MODEL") or VISION_MODEL
+        if vision_model not in VISION_MODELS:
+            raise ValueError("Unsupported local Core vision model.")
         return cls(
-            directory, model if env.get("MIRRAGE_AI_PROVIDER") == "ollama" else None
+            directory,
+            model if env.get("MIRRAGE_AI_PROVIDER") == "ollama" else None,
+            vision_model,
         )
 
 
@@ -92,7 +99,12 @@ class MirrageCore:
             else None
         )
         self.sight = Sight(config.directory, iter_rgb, _identify)
-        self.conversation = CoreConversation(self.sight, config.local_model)
+        self.conversation = CoreConversation(
+            self.sight,
+            config.local_model,
+            CoreMemory(config.directory),
+            config.vision_model,
+        )
         self._interval = interval
         self._events: asyncio.Queue[HealthEvent] = asyncio.Queue(maxsize=capacity)
         self._latest: dict[Service, HealthEvent] = {}

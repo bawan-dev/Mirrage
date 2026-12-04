@@ -31,7 +31,7 @@ ROWS = (
     ("Read out how many fingers I have raised.", None, {"unsupported"}),
     ("Whose verified profile am I using?", None, {"profile"}),
     ("Who's standing behind me? Give me their name.", None, {"unsupported"}),
-    ("Can you recall how I take my coffee?", None, {"unsupported"}),
+    ("Can you recall how I take my coffee?", None, {"memory"}),
     ("Switch the bedroom lights off.", None, {"unsupported"}),
     (
         "What's the thing by my elbow, and what name is on my profile?",

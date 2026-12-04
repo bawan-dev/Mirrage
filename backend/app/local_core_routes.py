@@ -7,8 +7,10 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from backend.app.core_conversation import CapabilityResult, CoreTurn
+from backend.app.core_memory import MemoryConfirmation
 from backend.app.mirrage_core import MirrageCore
 from backend.app.services.authentication import get_optional_principal
 from backend.app.services.identity_models import AuthenticatedPrincipal
@@ -100,6 +102,20 @@ async def conversation_turn(
 ) -> list[CapabilityResult]:
     response.headers["Cache-Control"] = "no-store"
     return await core.conversation.respond(payload, principal)
+
+
+@router.post("/memory/confirm")
+async def confirm_memory(
+    payload: MemoryConfirmation,
+    response: Response,
+    core: MirrageCore = Depends(local_core),
+    principal: AuthenticatedPrincipal = Depends(mirror_principal),
+) -> dict[str, bool]:
+    if payload.accept and core.conversation.is_shared():
+        raise HTTPException(403, "Cannot save a private fact in a shared view.")
+    await run_in_threadpool(core.conversation.memory.confirm, principal, payload)
+    response.headers["Cache-Control"] = "no-store"
+    return {"saved": payload.accept}
 
 
 @router.post("/sight/look")

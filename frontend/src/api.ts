@@ -117,14 +117,40 @@ export function fetchCoreSight() {
   return fetchJson<CoreSightStatus>('/api/local-core/sight', false);
 }
 
-export function sendCoreTurn(message: string, conversationId: string) {
-  return postJson<{ display: string; spoken: string }[]>(
-    '/api/local-core/turn',
-    {
-      message,
-      conversation_id: conversationId,
-    },
-  );
+export type CoreMemoryProposal = {
+  id: string;
+  label: string;
+  value: string;
+  reason: string;
+  previous_value?: string | null;
+};
+
+export function sendCoreTurn(
+  message: string,
+  conversationId: string,
+  source: 'typed' | 'voice',
+  voiceReceipt?: string,
+) {
+  return postJson<
+    { display: string; spoken: string; proposal?: CoreMemoryProposal | null }[]
+  >('/api/local-core/turn', {
+    message,
+    conversation_id: conversationId,
+    source,
+    voice_receipt: voiceReceipt,
+  });
+}
+
+export function confirmCoreMemory(
+  conversationId: string,
+  proposalId: string,
+  accept: boolean,
+) {
+  return postJson<{ saved: boolean }>('/api/local-core/memory/confirm', {
+    conversation_id: conversationId,
+    proposal_id: proposalId,
+    accept,
+  });
 }
 
 export function setCoreSight(enabled: boolean) {

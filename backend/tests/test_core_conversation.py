@@ -50,16 +50,17 @@ def test_core_turn_evidence_permissions_and_followup(tmp_path, monkeypatch):
     trace = ModelTrace([], [])
     first = "What have I got here?"
     followup = "And what shade is it?"
-    private = "Which name is on my account and what am I showing?"
+    private = "What am I showing, and which name is on my account?"
+    visual_clause = "What am I showing"
     history_queries = {"What was there before?", "What did I show you before that?"}
 
     async def select(_model, question, previous):
         trace.questions.append((question, previous))
         return conversation.CapabilityPlan(
-            current_image=question in {first, followup, private},
+            current_image=question in {first, followup, visual_clause},
             previous_image=question in history_queries,
             face_count=False,
-            account_name=question == private,
+            account_name=False,
             unsupported=False,
         )
 
@@ -69,7 +70,8 @@ def test_core_turn_evidence_permissions_and_followup(tmp_path, monkeypatch):
     async def public(_model, _question):
         return False
 
-    async def recognize(image, question, previous):
+    async def recognize(image, question, previous, *, model):
+        assert model == "moondream:1.8b"
         trace.images.append((base64.b64decode(image), question, previous))
         return "red" if question == followup else "A red rectangle."
 
@@ -133,7 +135,7 @@ def test_core_turn_evidence_permissions_and_followup(tmp_path, monkeypatch):
         assert [item["status"] for item in personal] == ["answered", "answered"]
         assert personal[1]["display"] == "Name on your profile: Fixture owner"
         assert "Fixture owner" not in personal[1]["spoken"]
-        assert trace.questions[-1] == (private, None)
+        assert trace.questions[-1] == (visual_clause, None)
         shared_frame = RgbFrame(original_frame.jpeg, 2, "usable", time_ns())
         core.sight._latest = SightSample(
             uuid4(), datetime.now(UTC), monotonic(), shared_frame

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from starlette.concurrency import run_in_threadpool
 
 from backend.app.offline_wake import COMMAND_FRAMES, SAMPLE_RATE, check_results
+from backend.app.voice_receipt import issue
 
 router = APIRouter()
 _model: Any = None
@@ -47,6 +48,7 @@ class LocalVoice:
 
     def finish(self, result):
         text = str(result.get("text", "")).strip()[:400]
+        self.command_confidence = _minimum_confidence(text, result.get("result"))
         self.reset()
         return {"event": "command", "text": text} if text else {"event": "timeout"}
 
@@ -92,6 +94,7 @@ class LocalVoice:
             ):
                 rest = " ".join(str(result.get("text", "")).split()[1:])[:400]
                 if rest:
+                    self.command_confidence = _minimum_confidence(rest, words[1:])
                     self.reset()
                     return {"event": "command", "text": rest}
                 self.reset(command=True)
@@ -100,6 +103,17 @@ class LocalVoice:
         if self.idle_frames >= 20 * SAMPLE_RATE:
             self.reset()
         return None
+
+
+def _minimum_confidence(text: str, words) -> float | None:
+    if not words or not all(isinstance(word, dict) for word in words):
+        return None
+    if text.split() != [word.get("word") for word in words]:
+        return None
+    scores = [word.get("conf") for word in words]
+    if not all(type(score) in (float, int) and 0 <= score <= 1 for score in scores):
+        return None
+    return min(scores)
 
 
 def is_local_voice_socket(socket: WebSocket | Request) -> bool:
@@ -152,6 +166,13 @@ async def local_voice(socket: WebSocket):
                     return
                 result = await run_in_threadpool(voice.control, message)
             if result:
+                if (
+                    result["event"] == "command"
+                    and os.getenv("MIRRAGE_CORE_ENABLED") == "true"
+                ):
+                    result["voice_receipt"] = issue(
+                        result["text"], voice.command_confidence
+                    )
                 await socket.send_json(result)
     except TimeoutError:
         await socket.close(code=1000)

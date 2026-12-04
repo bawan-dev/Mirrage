@@ -86,7 +86,8 @@ def test_core_route_with_real_models_and_wide_frame(tmp_path, monkeypatch):
         device_type="mirror",
         trust_level="trusted",
     )
-    core = MirrageCore(CoreSettings(tmp_path, "qwen2.5:1.5b"))
+    model = os.getenv("MIRRAGE_EVAL_ROUTE_VISION_MODEL", "moondream:1.8b")
+    core = MirrageCore(CoreSettings(tmp_path, "qwen2.5:1.5b", model))
     app = FastAPI()
     app.include_router(router)
     app.state.mirrage_core = core
@@ -106,6 +107,7 @@ def test_core_route_with_real_models_and_wide_frame(tmp_path, monkeypatch):
         print("Core route edge:", observed["display"], f"{monotonic() - started:.2f}s")
         assert observed["status"] == "answered"
         assert observed["observation"]["frame_id"] == str(sample_id)
+        assert observed["observation"]["model"] == model
         assert "red" in observed["display"].lower()
         payload["message"] = "And what colour is it?"
         next_id = uuid4()

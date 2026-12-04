@@ -54,7 +54,9 @@ import {
   unlockLocalPasskey,
   createHumanSession,
   fetchCoreSight,
+  confirmCoreMemory,
   sendCoreTurn,
+  type CoreMemoryProposal,
   setCoreSight,
   type CoreSightStatus,
   createRelationship,
@@ -563,6 +565,8 @@ export default function App() {
   const voiceCaptureGenerationRef = useRef(0);
   const assistantSessionGenerationRef = useRef(0);
   const coreConversationId = useRef<string | null>(null);
+  const [coreMemoryProposal, setCoreMemoryProposal] =
+    useState<CoreMemoryProposal | null>(null);
   const wakeRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const handledWakeSequenceRef = useRef<number | null>(null);
   const inactivityDimTimerRef = useRef<number | null>(null);
@@ -2151,6 +2155,7 @@ export default function App() {
   async function sendAssistantRequest(
     message: string,
     source: 'typed' | 'voice',
+    voiceReceipt?: string,
   ) {
     const sightMode =
       coreSightEnabled && isMirrorMode
@@ -2261,7 +2266,7 @@ export default function App() {
           return;
         }
         const requested = requestedFact(utterance);
-        const key = coreSightEnabled && requested === 'name' ? null : requested;
+        const key = coreSightEnabled ? null : requested;
         if (key === 'name') {
           const verifiedName =
             personalMirror &&
@@ -2311,6 +2316,7 @@ export default function App() {
           return;
         }
         if (
+          !coreSightEnabled &&
           source === 'typed' &&
           personalMirror &&
           !mirrorLockedRef.current &&
@@ -2448,9 +2454,13 @@ export default function App() {
           const results = await sendCoreTurn(
             command.text,
             coreConversationId.current,
+            source,
+            voiceReceipt,
           );
           if (!current() || sight !== sightRevision.current) return;
           setDraft('');
+          const proposal = results.find((result) => result.proposal)?.proposal;
+          if (proposal) setCoreMemoryProposal(proposal);
           showAmbientFeedback(
             results.map((result) => result.display).join(' '),
           );
@@ -2738,7 +2748,7 @@ export default function App() {
     setVoiceAudioActive(false);
     if (result.event === 'command' && !ttsSpeaking) {
       registerMirrorActivity();
-      void sendAssistantRequest(result.text, 'voice');
+      void sendAssistantRequest(result.text, 'voice', result.voice_receipt);
     } else if (result.event === 'timeout' && isMirrorMode) {
       showAmbientFeedback('No command heard. Say “Mirrage” to try again.');
     }
@@ -3008,6 +3018,31 @@ export default function App() {
       ?.querySelector<HTMLElement>('.ambient-close')
       ?.focus({ preventScroll: true });
   }, [activeView, isMirrorMode]);
+
+  async function decideCoreMemory(accept: boolean) {
+    const conversation = coreConversationId.current;
+    if (!conversation || !coreMemoryProposal || mirrorLockedRef.current) return;
+    const revision = assistantSessionGenerationRef.current;
+    const proposalId = coreMemoryProposal.id;
+    setCoreMemoryProposal(null);
+    try {
+      const { saved } = await confirmCoreMemory(
+        conversation,
+        proposalId,
+        accept,
+      );
+      if (revision !== assistantSessionGenerationRef.current) return;
+      showAmbientFeedback(saved ? 'Memory saved.' : 'Memory dismissed.');
+      if (saved && householdOpen) {
+        const profile = await getHouseholdProfile();
+        if (revision === assistantSessionGenerationRef.current)
+          setHouseholdProfile(profile);
+      }
+    } catch {
+      if (revision === assistantSessionGenerationRef.current)
+        showAmbientFeedback('I couldn’t update that memory. Please ask again.');
+    }
+  }
 
   function showAmbientFeedback(message: string) {
     if (ambientFeedbackTimeout.current !== null)
@@ -3594,6 +3629,7 @@ export default function App() {
     setMirrorLocked(true);
     assistantSessionGenerationRef.current += 1;
     coreConversationId.current = null;
+    setCoreMemoryProposal(null);
     voiceCaptureGenerationRef.current += 1;
     voiceCapturePendingRef.current = false;
     setMirrorControlsOpen(false);
@@ -4365,6 +4401,26 @@ export default function App() {
         <p className="mirror-ambient-feedback" role="status">
           {ambientFeedback}
         </p>
+      )}
+      {isMirrorMode && personalMirror && coreMemoryProposal && (
+        <aside
+          className="mirror-household-panel"
+          aria-label="Review proposed memory"
+        >
+          <p>{coreMemoryProposal.reason}</p>
+          {coreMemoryProposal.previous_value && (
+            <p>Currently saved: {coreMemoryProposal.previous_value}</p>
+          )}
+          <p>
+            {coreMemoryProposal.label}: {coreMemoryProposal.value}
+          </p>
+          <button type="button" onClick={() => void decideCoreMemory(true)}>
+            Save memory
+          </button>
+          <button type="button" onClick={() => void decideCoreMemory(false)}>
+            Dismiss
+          </button>
+        </aside>
       )}
       {localVoiceEnabled && (
         <div className="mirror-local-mic">

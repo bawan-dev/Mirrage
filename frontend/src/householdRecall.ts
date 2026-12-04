@@ -3,6 +3,8 @@ export const factLabels: Record<string, string> = {
   age: 'Age',
   work: 'Work',
   routine: 'Routine',
+  coffee: 'Coffee preference',
+  tea: 'Tea preference',
 };
 
 export function requestedFact(phrase: string): string | null {
