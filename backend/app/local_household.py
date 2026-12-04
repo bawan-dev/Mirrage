@@ -19,7 +19,7 @@ from backend.app.services.identity_models import AuthenticatedPrincipal
 from backend.app.services.identity_store import identity_store
 
 router = APIRouter(prefix="/api/local-household")
-Key = Literal["name", "age", "work", "routine"]
+Key = Literal["name", "age", "work", "routine", "coffee", "tea"]
 
 _WORD = r"[^\W\d_]+(?:['’-][^\W\d_]+)*"
 _AGE = re.compile(r"(?:i am|i'm|im) ([a-z0-9 -]+) years old", re.I)
@@ -59,7 +59,6 @@ _JOB = re.compile(
     re.I,
 )
 _EXTRACTORS = (
-    ("name", re.compile(rf"(?:my name is|call me) ({_WORD}(?: {_WORD}){{0,3}})", re.I)),
     ("work", re.compile(rf"i work as (?:an? )?({_WORD}(?: {_WORD}){{0,5}})", re.I)),
     (
         "routine",
@@ -185,6 +184,14 @@ def _transaction(path: Path):
                 user_id TEXT NOT NULL, key TEXT NOT NULL,
                 PRIMARY KEY (user_id, key)
             );
+            CREATE TABLE IF NOT EXISTS fact_provenance (
+                user_id TEXT NOT NULL, key TEXT NOT NULL, source TEXT NOT NULL,
+                confidence REAL, confirmed INTEGER NOT NULL,
+                PRIMARY KEY (user_id, key)
+            );
+            CREATE TABLE IF NOT EXISTS memory_focus (
+                user_id TEXT PRIMARY KEY, key TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
             """
         )
         # Serialize consent changes and auto-capture across concurrent requests.
@@ -208,7 +215,12 @@ def _enabled(db: sqlite3.Connection, user_id: str) -> bool:
 
 def _profile(db: sqlite3.Connection, user) -> dict:
     rows = db.execute(
-        "SELECT key, value, updated_at FROM facts WHERE user_id = ? ORDER BY key",
+        """
+        SELECT f.key, f.value, f.updated_at, p.source, p.confidence, p.confirmed
+        FROM facts f LEFT JOIN fact_provenance p
+          ON p.user_id = f.user_id AND p.key = f.key
+        WHERE f.user_id = ? ORDER BY f.key
+        """,
         (user.public_id,),
     )
     return {
@@ -279,6 +291,10 @@ def observe(
                     (uid, key, value, _now()),
                 ).rowcount
                 if changed:
+                    db.execute(
+                        "DELETE FROM fact_provenance WHERE user_id = ? AND key = ?",
+                        (uid, key),
+                    )
                     _audit(db, uid, uid, "fact_saved", key)
         return _profile(db, user)
 
@@ -288,6 +304,12 @@ def forget(item: Forget, path: Path = Depends(_directory), user=Depends(_verifie
     with _transaction(path) as db:
         uid = user.public_id
         db.execute("DELETE FROM facts WHERE user_id = ? AND key = ?", (uid, item.key))
+        db.execute(
+            "DELETE FROM fact_provenance WHERE user_id = ? AND key = ?", (uid, item.key)
+        )
+        db.execute(
+            "DELETE FROM memory_focus WHERE user_id = ? AND key = ?", (uid, item.key)
+        )
         db.execute(
             "INSERT OR IGNORE INTO forgotten (user_id, key) VALUES (?, ?)",
             (uid, item.key),

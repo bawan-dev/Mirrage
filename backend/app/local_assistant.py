@@ -10,6 +10,10 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.app.local_voice import is_local_voice_socket
+from backend.app.services.evidence_policy import (
+    guard_generated_reply,
+    unsupported_request,
+)
 
 router = APIRouter()
 _SYSTEM = (
@@ -35,6 +39,8 @@ class GuestPrompt(BaseModel):
 def local_assistant(request: Request, prompt: GuestPrompt):
     if not is_local_voice_socket(request):
         raise HTTPException(404)
+    if refusal := unsupported_request(prompt.message):
+        return {"reply": refusal}
     model = os.getenv("MIRRAGE_AI_MODEL", "")
     if os.getenv("MIRRAGE_AI_PROVIDER") != "ollama" or not model:
         raise HTTPException(503, "Local AI unavailable")
@@ -61,4 +67,4 @@ def local_assistant(request: Request, prompt: GuestPrompt):
             raise ValueError("Empty response")
     except (httpx.HTTPError, KeyError, AttributeError, TypeError, ValueError) as exc:
         raise HTTPException(503, "Local AI unavailable") from exc
-    return {"reply": reply}
+    return {"reply": guard_generated_reply(reply)}

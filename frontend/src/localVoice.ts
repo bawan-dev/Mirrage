@@ -8,7 +8,7 @@ export const localVoiceEnabled =
 
 export type LocalVoiceEvent =
   | { event: 'ready' | 'listening' | 'timeout' | 'idle' | 'gesture' }
-  | { event: 'command'; text: string }
+  | { event: 'command'; text: string; voice_receipt?: string }
   | { event: 'error'; reason: string };
 
 export class LocalVoiceInput {

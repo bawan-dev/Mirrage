@@ -5,11 +5,18 @@
 
 Mirrage is a local-first ambient assistant for a smart mirror. The goal is an assistant you can speak to naturally, with a quiet reflective display that only shows what you asked for. This README describes the **premium-mirror prototype**. It is not a finished physical product.
 
+## Project Jarvis development
+
+The [architecture audit and phase gates](docs/jarvis-architecture-audit.md) separate the existing Windows bench, the new Mirrage Core, the fictional public demo and the eventual physical product. The Core is a local process separate from the mirror display. It tracks local model availability and keeps sensors off until explicitly enabled. The [native sight bench](docs/jarvis-sight-bench.md) can keep an opted-in camera independent of the display; physical RGB and IR are not yet validated. Native microphone, independent household enrolment and full Recall are not release claims.
+
+For the new local runtime, see the [Core Windows runbook](docs/jarvis-core-windows.md).
+
 ## Choose the build
 
 | Build | What it does |
 | --- | --- |
 | [Public GitHub Pages demo](https://bawan-dev.github.io/Mirrage/) | A static, fictional walkthrough. Click the mirror surface for controls. It does not use the microphone, camera, backend, local models, or private accounts. |
+| `Mirrage Core.cmd` | Local Windows development runtime; supervises its API and display separately and starts with its own locked profile. |
 | `Mirrage Local AI.cmd` | Disposable Windows bench for offline wake and dictation, local Ollama chat, and speech output. Test identities and databases are created afresh. |
 | `Mirrage Household.cmd` | Persistent local Windows bench for the above, opt-in memory, verified owner review, and experimental webcam vision. Starts locked. |
 | `Mirrage Owner.cmd` | The same Household installation, with a one-time request for Windows Hello on launch after enrolment. It still requires Windows verification. |

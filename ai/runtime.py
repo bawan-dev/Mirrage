@@ -11,6 +11,10 @@ from ai.context_builder import build_runtime_context
 from ai.models import RuntimeResult, RuntimeTaskType
 from ai.providers.base import AIProviderError
 from ai.router import PROVIDER_DEFINITIONS, provider_router
+from backend.app.services.evidence_policy import (
+    guard_generated_reply,
+    unsupported_request,
+)
 from backend.app.services.identity_models import AuthenticatedPrincipal
 
 logger = logging.getLogger(__name__)
@@ -25,6 +29,18 @@ class AIRuntime:
         task_type: RuntimeTaskType | None = None,
         principal: AuthenticatedPrincipal | None = None,
     ) -> RuntimeResult:
+        if task_type in (None, "conversation") and (
+            refusal := unsupported_request(message)
+        ):
+            return RuntimeResult(
+                reply=refusal,
+                provider="runtime",
+                model=None,
+                task_type="conversation",
+                runtime_mode=ai_settings.runtime_mode,
+                used_fallback=False,
+                context_sources=[],
+            )
         context = (
             build_runtime_context(message, task_type)
             if principal is None
@@ -47,7 +63,7 @@ class AIRuntime:
         try:
             result = provider.reply(prompt)
             return RuntimeResult(
-                reply=result.reply,
+                reply=self._reply_for_task(result.reply, context.task_type),
                 provider=result.provider,
                 model=result.model,
                 task_type=context.task_type,
@@ -86,7 +102,7 @@ class AIRuntime:
                 return self._unavailable_result(context.task_type, context.sources)
 
             return RuntimeResult(
-                reply=result.reply,
+                reply=self._reply_for_task(result.reply, context.task_type),
                 provider=result.provider,
                 model=result.model,
                 task_type=context.task_type,
@@ -94,6 +110,10 @@ class AIRuntime:
                 used_fallback=True,
                 context_sources=context.sources,
             )
+
+    @staticmethod
+    def _reply_for_task(reply: str, task_type: RuntimeTaskType) -> str:
+        return guard_generated_reply(reply) if task_type == "conversation" else reply
 
     def stream_assistant_request(
         self,

@@ -3,12 +3,15 @@ export const factLabels: Record<string, string> = {
   age: 'Age',
   work: 'Work',
   routine: 'Routine',
+  coffee: 'Coffee preference',
+  tea: 'Tea preference',
 };
 
 export function requestedFact(phrase: string): string | null {
   const text = phrase
     .toLowerCase()
     .trim()
+    .replace(/’/gu, "'")
     .replace(/[.!?]+$/u, '');
   if (
     /^(?:what do you (?:know|remember) about me|show my (?:memory|memories|profile))$/u.test(
@@ -16,7 +19,7 @@ export function requestedFact(phrase: string): string | null {
     )
   )
     return '*';
-  if (/^what(?: is|'s) my name$/u.test(text)) return 'name';
+  if (/^what(?: is|'s| s) my name$/u.test(text)) return 'name';
   if (/^(?:how old am i|what(?: is|'s) my age)$/u.test(text)) return 'age';
   if (
     /^(?:what do i do for work|where do i work|what(?: is|'s) my job)$/u.test(

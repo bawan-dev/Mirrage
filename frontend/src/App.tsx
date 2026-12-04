@@ -1,3 +1,4 @@
+import { coreSightCommand } from './coreSightCommands';
 import {
   useCallback,
   useEffect,
@@ -52,6 +53,12 @@ import {
   registerLocalPasskey,
   unlockLocalPasskey,
   createHumanSession,
+  fetchCoreSight,
+  confirmCoreMemory,
+  sendCoreTurn,
+  type CoreMemoryProposal,
+  setCoreSight,
+  type CoreSightStatus,
   createRelationship,
   createSharedContext,
   disableIdentityUser,
@@ -548,19 +555,30 @@ export default function App() {
   const [mirrorDeviceSetup, setMirrorDeviceSetup] = useState(false);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const localInputRef = useRef<LocalVoiceInput | null>(null);
-  const [localMicWantsOn, setLocalMicWantsOn] = useState(localVoiceEnabled);
+  const [localMicWantsOn, setLocalMicWantsOn] = useState(
+    localVoiceEnabled && import.meta.env.VITE_MIRRAGE_CORE !== 'true',
+  );
   const [localMicStatus, setLocalMicStatus] = useState<
     'starting' | 'gesture' | 'ready' | 'error'
   >('starting');
   const voiceCapturePendingRef = useRef(false);
   const voiceCaptureGenerationRef = useRef(0);
   const assistantSessionGenerationRef = useRef(0);
+  const coreConversationId = useRef<string | null>(null);
+  const [coreMemoryProposal, setCoreMemoryProposal] =
+    useState<CoreMemoryProposal | null>(null);
   const wakeRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const handledWakeSequenceRef = useRef<number | null>(null);
   const inactivityDimTimerRef = useRef<number | null>(null);
   const inactivitySleepTimerRef = useRef<number | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
   const isDemoMode = demoModeConfig.enabled;
+  const coreSightEnabled =
+    !isDemoMode && import.meta.env.VITE_MIRRAGE_CORE === 'true';
+  const [sightStatus, setSightStatus] = useState<CoreSightStatus | null>(null);
+  const [sightChanging, setSightChanging] = useState(false);
+  const [sightConsentOpen, setSightConsentOpen] = useState(false);
+  const sightRevision = useRef(0);
   const isMirrorMode = mirrorModeConfig.enabled;
   const [mirrorInactivityLevel, setMirrorInactivityLevel] =
     useState<MirrorInactivityLevel>('active');
@@ -612,6 +630,39 @@ export default function App() {
     identityPrincipal?.device_type === 'mirror' &&
     identityPrincipal.human_session_active &&
     mirrorSessionExpiry > now.getTime();
+  const canManageSight =
+    coreSightEnabled && personalMirror && identityPrincipal?.role === 'owner';
+  const sightDeviceId =
+    coreSightEnabled && identityPrincipal?.device_type === 'mirror'
+      ? identityPrincipal.device_id
+      : null;
+
+  useEffect(() => {
+    if (!sightDeviceId) return;
+    let current = true;
+    const refresh = () => {
+      if (document.hidden) return;
+      const revision = sightRevision.current;
+      void fetchCoreSight()
+        .then((status) => {
+          if (current && revision === sightRevision.current)
+            setSightStatus(status);
+        })
+        .catch(() => {
+          if (current && revision === sightRevision.current)
+            setSightStatus(null);
+        });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30_000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [sightDeviceId]);
+
   const privateFocusAllowed = !isMirrorMode || isDemoMode || personalMirror;
   const [identityUsers, setIdentityUsers] = useState<IdentityUser[]>([]);
   const [trustedDevices, setTrustedDevices] = useState<TrustedDevice[]>([]);
@@ -2072,10 +2123,53 @@ export default function App() {
     return true;
   }
 
+  async function changeSightPreference(
+    enabled: boolean,
+  ): Promise<string | null> {
+    if (!sightDeviceId || (enabled && !canManageSight)) {
+      return enabled
+        ? 'A verified owner must enable the camera.'
+        : 'I cannot confirm that the camera is off. Use the physical shutter if needed.';
+    }
+    const revision = ++sightRevision.current;
+    setSightChanging(true);
+    setSightConsentOpen(false);
+    try {
+      const status = await setCoreSight(enabled);
+      if (revision !== sightRevision.current) return null;
+      setSightStatus(status);
+      return status.enabled
+        ? 'Camera enabled. The on-screen status will update as it starts.'
+        : 'The camera is off.';
+    } catch {
+      if (revision !== sightRevision.current) return null;
+      setSightStatus(null);
+      return enabled
+        ? 'I could not confirm that the camera was enabled.'
+        : 'I could not confirm the camera is off or saved as off. Use the physical shutter if needed.';
+    } finally {
+      if (revision === sightRevision.current) setSightChanging(false);
+    }
+  }
+
   async function sendAssistantRequest(
     message: string,
     source: 'typed' | 'voice',
+    voiceReceipt?: string,
   ) {
+    const sightMode =
+      coreSightEnabled && isMirrorMode
+        ? coreSightCommand(stripAmbientAddress(message))
+        : null;
+    if (sightMode === 'off') {
+      const line = await changeSightPreference(false);
+      if (line) {
+        showAmbientFeedback(line);
+        if (source === 'voice') speakText(line, true);
+      }
+      return;
+    }
+
     if (!message || assistantBusy) {
       return;
     }
@@ -2083,64 +2177,66 @@ export default function App() {
     if (isMirrorMode) {
       if (householdEnabled) {
         const utterance = stripAmbientAddress(message);
-        const roomCommand = utterance
-          .toLowerCase()
-          .trim()
-          .replace(/[.!?]+$/u, '')
-          .replace(/[’']/gu, '');
-        if (
-          /^(?:open room mode|room mode|camera on|turn on (?:the )?(?:room )?camera)$/u.test(
-            roomCommand,
-          )
-        ) {
-          setHouseholdOpen(false);
-          setRoomVisionOpen(true);
-          setMirrorControlsOpen(false);
-          return;
-        }
-        if (
-          /^(?:camera off|stop room mode|turn off (?:the )?(?:room )?camera)$/u.test(
-            roomCommand,
-          )
-        ) {
-          roomVision.current?.stop();
-          showAmbientFeedback('Room camera is off.');
-          return;
-        }
-        if (
-          /^(?:how many people (?:are here|can you see|are in the room)|count (?:the )?people|who is in the room|whos in the room|who can you see)$/u.test(
-            roomCommand,
-          )
-        ) {
-          const line =
-            roomVision.current?.report(
-              !/^(?:how many|count)/u.test(roomCommand),
-            ) ?? 'Room mode is off.';
-          showAmbientFeedback(line);
-          if (source === 'voice') speakText(line, true);
-          return;
-        }
-        if (
-          /^(?:what (?:am i holding|is this|is this object|s this|is in my hand)|identify (?:this|this object|the object))$/u.test(
-            roomCommand.replace(/^whats /u, 'what is '),
-          )
-        ) {
-          showAmbientFeedback('Looking at the centre of the camera…');
-          const line = await roomVision.current?.identify();
-          if (line) {
+        if (!coreSightEnabled) {
+          const roomCommand = utterance
+            .toLowerCase()
+            .trim()
+            .replace(/[.!?]+$/u, '')
+            .replace(/[’']/gu, '');
+          if (
+            /^(?:open room mode|room mode|camera on|turn on (?:the )?(?:room )?camera)$/u.test(
+              roomCommand,
+            )
+          ) {
+            setHouseholdOpen(false);
+            setRoomVisionOpen(true);
+            setMirrorControlsOpen(false);
+            return;
+          }
+          if (
+            /^(?:camera off|stop room mode|turn off (?:the )?(?:room )?camera)$/u.test(
+              roomCommand,
+            )
+          ) {
+            roomVision.current?.stop();
+            showAmbientFeedback('Room camera is off.');
+            return;
+          }
+          if (
+            /^(?:how many people (?:are here|can you see|are in the room)|count (?:the )?people|who is in the room|whos in the room|who can you see)$/u.test(
+              roomCommand,
+            )
+          ) {
+            const line =
+              roomVision.current?.report(
+                !/^(?:how many|count)/u.test(roomCommand),
+              ) ?? 'Room mode is off.';
             showAmbientFeedback(line);
             if (source === 'voice') speakText(line, true);
+            return;
           }
-          return;
-        }
-        if (
-          /^(?:whos here|who is here)$/u.test(roomCommand) &&
-          roomVision.current?.active()
-        ) {
-          const line = roomVision.current.report(true);
-          showAmbientFeedback(line);
-          if (source === 'voice') speakText(line, true);
-          return;
+          if (
+            /^(?:what (?:am i holding|is this|is this object|s this|is in my hand)|identify (?:this|this object|the object))$/u.test(
+              roomCommand.replace(/^whats /u, 'what is '),
+            )
+          ) {
+            showAmbientFeedback('Looking at the centre of the camera…');
+            const line = await roomVision.current?.identify();
+            if (line) {
+              showAmbientFeedback(line);
+              if (source === 'voice') speakText(line, true);
+            }
+            return;
+          }
+          if (
+            /^(?:whos here|who is here)$/u.test(roomCommand) &&
+            roomVision.current?.active()
+          ) {
+            const line = roomVision.current.report(true);
+            showAmbientFeedback(line);
+            if (source === 'voice') speakText(line, true);
+            return;
+          }
         }
         const intro =
           /^(?:introduce myself|introduce yourself|who (?:is|s|'s) here|who do you see|open household)[.!?]*$/iu.test(
@@ -2150,7 +2246,12 @@ export default function App() {
           /^my name is\s+([\p{L}][\p{L} '\u2019-]{0,46})[.!?]*$/iu,
         );
         // An introduction can open the guest form but can never alter identity or permissions.
-        if (intro || (spokenName && !personalMirror)) {
+        if (coreSightEnabled && /^open household[.!?]*$/iu.test(utterance)) {
+          setHouseholdOpen(true);
+          setMirrorControlsOpen(false);
+          return;
+        }
+        if (!coreSightEnabled && (intro || (spokenName && !personalMirror))) {
           setGreetingName(spokenName?.[1].trim() ?? '');
           setGreetingRequest({
             action: /^who /iu.test(utterance) ? 'recognize' : 'introduce',
@@ -2164,7 +2265,26 @@ export default function App() {
           if (source === 'voice') speakText(line, true);
           return;
         }
-        const key = requestedFact(utterance);
+        const requested = requestedFact(utterance);
+        const key = coreSightEnabled ? null : requested;
+        if (key === 'name') {
+          const verifiedName =
+            personalMirror &&
+            !mirrorLockedRef.current &&
+            householdProfile?.user_id === identityPrincipal?.user_id
+              ? householdProfile?.display_name
+              : undefined;
+          const unknown = 'I don’t know your name without a verified profile.';
+          showAmbientFeedback(
+            verifiedName ? `Name on your profile: ${verifiedName}` : unknown,
+          );
+          if (source === 'voice')
+            speakText(
+              verifiedName ? 'Your profile name is on screen.' : unknown,
+              true,
+            );
+          return;
+        }
         if (key) {
           if (!personalMirror || mirrorLockedRef.current) {
             const line =
@@ -2174,7 +2294,8 @@ export default function App() {
           } else {
             const facts =
               householdProfile?.facts.filter(
-                (fact) => key === '*' || fact.key === key,
+                (fact) =>
+                  fact.key !== 'name' && (key === '*' || fact.key === key),
               ) ?? [];
             const line = facts.length
               ? facts
@@ -2195,6 +2316,8 @@ export default function App() {
           return;
         }
         if (
+          !coreSightEnabled &&
+          source === 'typed' &&
           personalMirror &&
           !mirrorLockedRef.current &&
           householdProfile?.enabled
@@ -2319,6 +2442,38 @@ export default function App() {
       if (command.kind === 'empty') {
         setDraft('');
         settlePresenceAfterSpeech();
+        return;
+      }
+      if (coreSightEnabled && command.kind === 'unrecognized') {
+        const session = assistantSessionGenerationRef.current;
+        const sight = sightRevision.current;
+        const current = () => session === assistantSessionGenerationRef.current;
+        coreConversationId.current ??= crypto.randomUUID();
+        setAssistantBusy(true);
+        try {
+          const results = await sendCoreTurn(
+            command.text,
+            coreConversationId.current,
+            source,
+            voiceReceipt,
+          );
+          if (!current() || sight !== sightRevision.current) return;
+          setDraft('');
+          const proposal = results.find((result) => result.proposal)?.proposal;
+          if (proposal) setCoreMemoryProposal(proposal);
+          showAmbientFeedback(
+            results.map((result) => result.display).join(' '),
+          );
+          if (source === 'voice')
+            speakText(results.map((result) => result.spoken).join(' '), true);
+        } catch {
+          if (!current()) return;
+          const line = 'The local assistant is unavailable.';
+          showAmbientFeedback(line);
+          if (source === 'voice') speakText(line, true);
+        } finally {
+          if (current()) setAssistantBusy(false);
+        }
         return;
       }
       if (!privateFocusAllowed || mirrorLockedRef.current) {
@@ -2593,7 +2748,7 @@ export default function App() {
     setVoiceAudioActive(false);
     if (result.event === 'command' && !ttsSpeaking) {
       registerMirrorActivity();
-      void sendAssistantRequest(result.text, 'voice');
+      void sendAssistantRequest(result.text, 'voice', result.voice_receipt);
     } else if (result.event === 'timeout' && isMirrorMode) {
       showAmbientFeedback('No command heard. Say “Mirrage” to try again.');
     }
@@ -2863,6 +3018,31 @@ export default function App() {
       ?.querySelector<HTMLElement>('.ambient-close')
       ?.focus({ preventScroll: true });
   }, [activeView, isMirrorMode]);
+
+  async function decideCoreMemory(accept: boolean) {
+    const conversation = coreConversationId.current;
+    if (!conversation || !coreMemoryProposal || mirrorLockedRef.current) return;
+    const revision = assistantSessionGenerationRef.current;
+    const proposalId = coreMemoryProposal.id;
+    setCoreMemoryProposal(null);
+    try {
+      const { saved } = await confirmCoreMemory(
+        conversation,
+        proposalId,
+        accept,
+      );
+      if (revision !== assistantSessionGenerationRef.current) return;
+      showAmbientFeedback(saved ? 'Memory saved.' : 'Memory dismissed.');
+      if (saved && householdOpen) {
+        const profile = await getHouseholdProfile();
+        if (revision === assistantSessionGenerationRef.current)
+          setHouseholdProfile(profile);
+      }
+    } catch {
+      if (revision === assistantSessionGenerationRef.current)
+        showAmbientFeedback('I couldn’t update that memory. Please ask again.');
+    }
+  }
 
   function showAmbientFeedback(message: string) {
     if (ambientFeedbackTimeout.current !== null)
@@ -3448,6 +3628,8 @@ export default function App() {
     mirrorLockedRef.current = true;
     setMirrorLocked(true);
     assistantSessionGenerationRef.current += 1;
+    coreConversationId.current = null;
+    setCoreMemoryProposal(null);
     voiceCaptureGenerationRef.current += 1;
     voiceCapturePendingRef.current = false;
     setMirrorControlsOpen(false);
@@ -3735,7 +3917,44 @@ export default function App() {
                   }
                   onLock={personalMirror ? lockMirror : undefined}
                 />
-                {householdEnabled && (
+                {canManageSight &&
+                  !sightStatus?.enabled &&
+                  !sightConsentOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setSightConsentOpen(true)}
+                    >
+                      Enable camera
+                    </button>
+                  )}
+                {canManageSight && sightConsentOpen && (
+                  <div aria-label="Camera consent">
+                    <p>
+                      The camera can keep looking when this display closes, and
+                      after Mirrage restarts. Frames stay in temporary memory on
+                      this device, not in recordings. Check your device
+                      indicator and use the physical shutter if fitted.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={sightChanging}
+                      onClick={() => {
+                        void changeSightPreference(true).then((line) => {
+                          if (line) showAmbientFeedback(line);
+                        });
+                      }}
+                    >
+                      I agree, enable camera
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSightConsentOpen(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                {householdEnabled && !coreSightEnabled && (
                   <button
                     type="button"
                     onClick={() => {
@@ -4067,7 +4286,34 @@ export default function App() {
           <AgentWorkspace onClose={closeFocus} />
         )}
       </section>
-      {householdEnabled && (
+      {coreSightEnabled && sightDeviceId && (
+        <aside className="core-sight-status" aria-label="Camera status">
+          <span role="status" data-ready={sightStatus?.state === 'ready'}>
+            {sightStatus?.state === 'ready'
+              ? 'Camera on'
+              : sightStatus?.state === 'starting'
+                ? 'Camera starting'
+                : sightStatus?.state === 'unavailable'
+                  ? 'Camera unavailable'
+                  : sightStatus
+                    ? 'Camera off'
+                    : 'Camera status unknown'}
+          </span>
+          {(!sightStatus || sightStatus.enabled || sightChanging) && (
+            <button
+              type="button"
+              onClick={() => {
+                void changeSightPreference(false).then((line) => {
+                  if (line) showAmbientFeedback(line);
+                });
+              }}
+            >
+              Turn camera off
+            </button>
+          )}
+        </aside>
+      )}
+      {householdEnabled && !coreSightEnabled && (
         <RoomVision
           ref={roomVision}
           open={roomVisionOpen}
@@ -4100,15 +4346,17 @@ export default function App() {
           >
             Hear Mirrage’s voice
           </button>
-          <HouseholdGreeting
-            requested={greetingRequest}
-            suggestedName={greetingName}
-            manage={personalMirror && identityPrincipal?.role === 'owner'}
-            onGreeting={(line) => {
-              showAmbientFeedback(line);
-              speakText(line, true);
-            }}
-          />
+          {!coreSightEnabled && (
+            <HouseholdGreeting
+              requested={greetingRequest}
+              suggestedName={greetingName}
+              manage={personalMirror && identityPrincipal?.role === 'owner'}
+              onGreeting={(line) => {
+                showAmbientFeedback(line);
+                speakText(line, true);
+              }}
+            />
+          )}
           {personalMirror && householdProfile && (
             <HouseholdMemory
               profile={householdProfile}
@@ -4153,6 +4401,26 @@ export default function App() {
         <p className="mirror-ambient-feedback" role="status">
           {ambientFeedback}
         </p>
+      )}
+      {isMirrorMode && personalMirror && coreMemoryProposal && (
+        <aside
+          className="mirror-household-panel"
+          aria-label="Review proposed memory"
+        >
+          <p>{coreMemoryProposal.reason}</p>
+          {coreMemoryProposal.previous_value && (
+            <p>Currently saved: {coreMemoryProposal.previous_value}</p>
+          )}
+          <p>
+            {coreMemoryProposal.label}: {coreMemoryProposal.value}
+          </p>
+          <button type="button" onClick={() => void decideCoreMemory(true)}>
+            Save memory
+          </button>
+          <button type="button" onClick={() => void decideCoreMemory(false)}>
+            Dismiss
+          </button>
+        </aside>
       )}
       {localVoiceEnabled && (
         <div className="mirror-local-mic">
